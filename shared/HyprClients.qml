@@ -36,7 +36,8 @@ Item {
   }
 
   function isMinimized(client) {
-    return !!client && client.workspace && client.workspace.name === root.minimizedWorkspace
+    var name = client && client.workspace ? String(client.workspace.name || "") : ""
+    return name === root.minimizedWorkspace || name === "special:minimized"
   }
 
   function refresh() {

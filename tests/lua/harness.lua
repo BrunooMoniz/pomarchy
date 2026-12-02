@@ -11,6 +11,7 @@ hl = {
     event = function(msg) return { kind = "event", msg = msg } end,
     submap = function(name) return { kind = "submap", name = name } end,
     exec_cmd = function(cmd) return { kind = "exec", cmd = cmd } end,
+    focus = function(t) return { kind = "focus", args = t } end,
     window = { move = function(t) return { kind = "move", args = t } end },
   },
   dispatch = function(d) record_dispatch(d) end,
@@ -18,7 +19,14 @@ hl = {
   bind = function(keys, action, opts)
     table.insert(calls.binds, { keys = keys, submap = current_submap, opts = opts or {}, action = action })
   end,
-  unbind = function(keys) table.insert(calls.unbinds, keys) end,
+  -- Como no Hyprland 0.56: apaga TODOS os binds daquele acorde, também os de
+  -- dentro de submapas (um unbind depois do define_submap esvazia o submapa).
+  unbind = function(keys)
+    table.insert(calls.unbinds, keys)
+    for i = #calls.binds, 1, -1 do
+      if calls.binds[i].keys == keys then table.remove(calls.binds, i) end
+    end
+  end,
   define_submap = function(name, fn)
     local previous = current_submap
     current_submap = name
@@ -54,10 +62,8 @@ o = {
     hl.bind(keys, dispatcher, opts)
   end,
 }
-o.rebind = function(keys, description, dispatcher, options)
-  hl.unbind(keys)
-  o.bind(keys, description, dispatcher, options)
-end
+-- Sem o.rebind de propósito: o Omarchy estável (4.0.6) não tem, e o dublê
+-- precisa ser tão pobre quanto a versão mais pobre que o Pomarchy suporta.
 
 local function encode(value, seen)
   local t = type(value)

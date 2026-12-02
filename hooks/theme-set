@@ -4,10 +4,11 @@
 # ligado, fica a barra de menus do Mac; com outro tema, volta a barra do
 # Omarchy exatamente como era.
 pomar="$HOME/.local/share/pomar/current/bin/pomar"
-[[ -x $pomar ]] || exit 0
+[[ -x $pomar && ! -e "$HOME/.local/state/pomar/.auto-pausado" ]] || exit 0
 log="$HOME/.local/state/pomar/gancho-tema.log"
 mkdir -p -- "${log%/*}"
 {
   printf '%s tema=%s\n' "$(date -Is)" "${1:-?}"
   "$pomar" bar auto
+  "$pomar" dock auto
 } >>"$log" 2>&1 || true

@@ -97,7 +97,7 @@ class PomarLuaTest(unittest.TestCase):
                      "SUPER + ALT + SPACE", "SUPER + M", "SUPER + ALT + D"):
             self.assertIn(keys, global_binds, keys)
         # Os que já existem no Omarchy são trocados, não duplicados.
-        for keys in ("ALT + TAB", "ALT + SHIFT + TAB", "SUPER + ALT + SPACE"):
+        for keys in ("ALT + TAB", "ALT + SHIFT + TAB", "SUPER + ALT + SPACE", "SUPER + M"):
             self.assertIn(keys, calls["unbinds"])
         # O melhor do Omarchy fica: SUPER+TAB continua sendo "próxima mesa".
         for keys in ("SUPER + TAB", "SUPER + SHIFT + TAB", "SUPER + SPACE", "SUPER + K"):
@@ -109,6 +109,9 @@ class PomarLuaTest(unittest.TestCase):
         self.assertTrue(any(b["keys"] == "ALT + Alt_L" for b in releases))
         # Sempre há saída do submapa sem soltar o SUPER.
         self.assertTrue(any(b["keys"] == "ESCAPE" for b in sub))
+        # O unbind global de ALT+TAB não pode levar junto o TAB repetido do submapa.
+        for keys in ("ALT + TAB", "ALT + SHIFT + TAB"):
+            self.assertTrue(any(b["keys"] == keys for b in sub), keys + " sumiu do submapa")
         self.assertFalse(any(b["keys"] == "catchall" for b in sub))
 
     def test_keys_can_be_disabled(self):
@@ -123,8 +126,58 @@ class PomarLuaTest(unittest.TestCase):
         self.theme("pomarchy")
         rules = self.load()["calls"]["layer_rules"]
         namespaces = " ".join(r["match"]["namespace"] for r in rules)
-        for name in ("dock", "menu", "switcher", "settings", "launchpad", "mission"):
+        for name in ("omarchy-bar", "dock", "menu", "switcher", "settings", "launchpad", "mission"):
             self.assertIn(name, namespaces)
+        for rule in rules:
+            if rule.get("no_anim"):
+                self.assertEqual(rule.get("animation"), "none")
+
+    def test_gestures_unset_omarchy_46_defaults_before_registering(self):
+        self.theme("pomarchy")
+        # Sem default.hypr.gestures carregado, nenhum unset é chamado (o Hyprland 0.57 reclama).
+        no_defaults = self.load()["calls"]["gestures"]
+        self.assertEqual([g for g in no_defaults if g.get("action") == "unset"], [])
+
+        # Com default.hypr.gestures carregado, limpa exatamente os 4 gestos de 3 dedos.
+        with_defaults = run_lua(self.home, "omarchy46_gestures")["calls"]["gestures"]
+        unsets = {(g["fingers"], g["direction"]) for g in with_defaults if g.get("action") == "unset"}
+        self.assertEqual(unsets, {(3, "left"), (3, "right"), (3, "up"), (3, "down")})
+
+        # Com 4 dedos: limpa os 3 gestos de 4 dedos que o Omarchy 4.6 registra (não 4/up).
+        self.settings({"gestures": {"spacesFingers": 4, "missionFingers": 4}})
+        with_4 = run_lua(self.home, "omarchy46_gestures")["calls"]["gestures"]
+        unsets_4 = {(g["fingers"], g["direction"]) for g in with_4 if g.get("action") == "unset"}
+        self.assertEqual(unsets_4, {(4, "left"), (4, "right"), (4, "down")})
+
+    def test_publishes_registered_gestures_for_downstream_modules(self):
+        # Outros módulos carregados depois consultam _G._pomar_gestures
+        # para não duplicar um gesto já registrado pelo Pomarchy.
+        self.theme("pomarchy")
+        self.settings({"gestures": {"spacesFingers": 4, "missionFingers": 3, "launchpadPinch": True}})
+        active = run_lua(self.home, "load")["gestures_state"]
+        self.assertEqual(active, {"4:horizontal": True, "3:vertical": True, "4:pinch": True})
+
+        self.settings({"gestures": {"enabled": False}})
+        disabled = run_lua(self.home, "load")["gestures_state"]
+        self.assertEqual(disabled, [])
+
+        self.theme("tokyo-night")
+        self.settings({"gestures": {"enabled": True, "spacesFingers": 4}})
+        inactive = run_lua(self.home, "load")["gestures_state"]
+        self.assertEqual(inactive, [])
+
+    def test_mac_titlebars_hook_intercepts_buttons_when_plugin_loads_later(self):
+        # Na primeira carga do Hyprland, workspace-modes.lua chama hl.plugin.load
+        # depois do pomar.lua e em seguida registra os 4 botões nativos.
+        self.theme("pomarchy")
+        out = run_lua(self.home, "hyprbars_late_load")
+        shapes = [b["shape"] for b in out["active_buttons"]]
+        self.assertEqual(shapes, ["close", "minimize", "maximize"])
+        minimize = next(b for b in out["active_buttons"] if b["shape"] == "minimize")
+        self.assertIn("pomar>>dock:minimize:%WINDOW%", minimize["action"])
+        self.assertTrue(out["load_restored"])
+        self.assertEqual([b["action"] for b in out["after_unhook_buttons"]],
+                         ["native:close", "native:minimize"])
 
     def test_other_theme_gives_minimized_windows_back(self):
         # Sem o Pomarchy não há Dock para devolver a janela minimizada.

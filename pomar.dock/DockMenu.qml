@@ -218,6 +218,7 @@ PanelWindow {
             width: parent.width - x - win.textInset
             anchors.verticalCenter: parent.verticalCenter
             text: String(row.modelData.text || "")
+            textFormat: Text.PlainText
             elide: Text.ElideRight
             maximumLineCount: 1
             font.family: win.dock.fontFamily

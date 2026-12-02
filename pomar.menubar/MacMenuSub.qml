@@ -73,6 +73,7 @@ PopupWindow {
           anchors.verticalCenter: parent.verticalCenter
           x: 12
           text: (row.modelData.checked ? "✓  " : "") + (row.modelData.label || "")
+          textFormat: Text.PlainText
           color: area.containsMouse && row.enabled ? "white" : (row.enabled ? Tokens.label(sub.dark) : Tokens.secondaryLabel(sub.dark))
           font.pixelSize: 13
           font.family: Style.fontFamily

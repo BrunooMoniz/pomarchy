@@ -19,10 +19,12 @@ Item {
 
   property var data: Defaults.merged(null)
   property string themeName: ""
+  property string omarchyLanguage: ""
   property bool loaded: false
 
   readonly property bool themeActive: themeName.indexOf("pomar") === 0
   readonly property bool active: themeActive || data.alwaysOn === true
+  readonly property string systemLang: omarchyLanguage || Quickshell.env("LANG") || ""
 
   function get(keyPath, fallback) {
     return Defaults.lookup(root.data, keyPath, fallback)
@@ -68,6 +70,16 @@ Item {
     printErrors: false
     onLoaded: root.themeName = String(text() || "").trim()
     onLoadFailed: root.themeName = ""
+    onFileChanged: reload()
+  }
+
+  FileView {
+    id: omarchyLangFile
+    path: (Quickshell.env("XDG_CONFIG_HOME") || (root.home + "/.config")) + "/omarchy/language"
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.omarchyLanguage = String(text() || "").trim()
+    onLoadFailed: root.omarchyLanguage = ""
     onFileChanged: reload()
   }
 

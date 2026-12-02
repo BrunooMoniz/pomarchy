@@ -27,7 +27,7 @@ BarWidget {
 
   readonly property bool shown: true
   readonly property bool macMode: settings.active && settings.get("menubar.enabled", true)
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property bool dark: Tokens.isDark(Color.background)
   readonly property var active: ToplevelManager.activeToplevel
   readonly property string appId: active ? String(active.appId || "") : ""
@@ -106,7 +106,7 @@ BarWidget {
     var target = address ? '"address:' + address + '"' : "nil"
     var key = root.entry ? root.entry.id : root.appId
     return [
-      { label: tr("newWindow"), enabled: !!root.entry, action: function() { Apps.launchGuarded(Quickshell, root.entry.id) } },
+      { label: tr("newWindow"), enabled: !!root.entry, action: function() { Apps.launchGuarded(Quickshell, root.entry.id, DesktopEntries) } },
       { separator: true },
       { label: tr("minimize"), shortcut: "⌘M", enabled: hasWindow,
         // O Dock faz o "gênio" e tira a janela de cena.
@@ -187,6 +187,7 @@ BarWidget {
         id: appLabel
         anchors.centerIn: parent
         text: root.appName
+        textFormat: Text.PlainText
         color: Color.bar.text
         font.pixelSize: 13
         font.weight: Font.Bold

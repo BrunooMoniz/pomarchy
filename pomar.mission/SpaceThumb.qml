@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import Quickshell
 import Quickshell.Wayland
+import qs.Commons
 import "shared"
 import "shared/Tokens.js" as Tokens
 import "shared/Apps.js" as Apps
@@ -70,7 +71,7 @@ Item {
       Rectangle { anchors.fill: parent; color: root.dark ? "#1b2440" : "#c9d8f0" }
       Image {
         anchors.fill: parent
-        source: root.wallpaper ? "file://" + root.wallpaper : ""
+        source: root.wallpaper && !Tokens.isVideoPath(root.wallpaper) ? Util.fileUrl(root.wallpaper) : ""
         sourceSize: Qt.size(480, 300)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -160,6 +161,7 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     anchors.bottom: parent.bottom
     text: root.label
+    textFormat: Text.PlainText
     color: "white"
     font.pixelSize: 12
     font.weight: root.current ? Font.DemiBold : Font.Normal

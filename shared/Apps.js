@@ -23,22 +23,59 @@ function execHost(execString) {
   return match ? match[1].toLowerCase() : ""
 }
 
-// Mapa host -> id do .desktop, montado a partir de todos os apps instalados.
+// Mapa host -> id do .desktop, mais tabelas para apps de terminal (--app-id=
+// e org.omarchy.<cmd>) e webapps com StartupWMClass=chrome-HOST__, montado a
+// partir de todos os apps instalados.
 function webappIndex(entries) {
   var index = ({})
+  var appIds = ({})
+  var tui = ({})
   var list = entries || []
   for (var i = 0; i < list.length; i++) {
     var entry = list[i]
     if (!entry || !entry.id) continue
     var host = execHost(entry.execString)
     if (host && !(host in index)) index[host] = entry.id
+    var sc = String(entry.startupClass || "")
+    var scHost = webappHost(sc)
+    if (scHost && !(scHost in index)) index[scHost] = entry.id
+    var execStr = String(entry.execString || "")
+    if (execStr.indexOf("--app-id=") >= 0) {
+      var words = execStr.split(/\s+/)
+      for (var w = 0; w < words.length; w++) {
+        if (words[w].indexOf("--app-id=") === 0) {
+          var flagId = words[w].slice("--app-id=".length).replace(/^["']|["']$/g, "")
+          if (flagId && !(flagId in appIds)) appIds[flagId] = entry.id
+        }
+      }
+    }
+    if (entry.runInTerminal && entry.command && entry.command.length > 0) {
+      var program = String(entry.command[0] || "")
+      var base = program.slice(program.lastIndexOf("/") + 1)
+      if (base && !(base in tui)) tui[base] = entry.id
+    }
   }
+  index.__appIds = appIds
+  index.__tui = tui
   return index
 }
 
 function entryFor(desktopEntries, appId, index) {
   var id = stripDesktop(appId)
   if (!id || !desktopEntries) return null
+  if (index) {
+    if (index.__appIds && index.__appIds[id]) {
+      var byFlag = desktopEntries.byId(index.__appIds[id])
+      if (byFlag) return byFlag
+    }
+    if (id.indexOf("org.omarchy.") === 0 && index.__tui) {
+      var cmd = id.slice("org.omarchy.".length)
+      if (cmd && index.__tui[cmd]) {
+        var byTui = desktopEntries.byId(index.__tui[cmd])
+        if (byTui) return byTui
+      }
+    }
+  }
   var host = webappHost(id)
   if (host && index && index[host]) {
     var web = desktopEntries.byId(index[host])
@@ -57,10 +94,39 @@ function displayName(entry, fallbackId) {
   return tail.length ? tail.charAt(0).toUpperCase() + tail.slice(1) : id
 }
 
-function iconSource(quickshell, entry, fallbackId) {
+function iconCandidates(entry, fallbackId) {
+  var names = []
+  var icon = entry && entry.icon ? String(entry.icon).trim() : ""
+  if (icon) names.push(icon)
+  var id = stripDesktop(fallbackId)
+  if (id) {
+    if (names.indexOf(id) < 0) names.push(id)
+    var lower = id.toLowerCase()
+    if (names.indexOf(lower) < 0) names.push(lower)
+    if (id.indexOf("org.omarchy.") === 0) {
+      var suffix = id.slice("org.omarchy.".length)
+      if (suffix && suffix !== "omarchy" && names.indexOf(suffix) < 0) names.push(suffix)
+      if (names.indexOf("omarchy") < 0) names.push("omarchy")
+    } else if (lower === "omarchy" && names.indexOf("omarchy") < 0) {
+      names.push("omarchy")
+    }
+  }
+  return names
+}
+
+function iconSource(quickshell, entry, fallbackId, appLibrary) {
   var icon = entry && entry.icon ? String(entry.icon) : ""
   if (icon.indexOf("/") === 0) return "file://" + icon
   if (icon.indexOf("file://") === 0 || icon.indexOf("image://") === 0) return icon
+  // No Omarchy 4.6, shell.appLibrary resolve os ícones temáticos (Papercraft,
+  // Arcade) com ?theme=<revision>, recarregando ao vivo na troca de tema.
+  if (appLibrary && typeof appLibrary.iconSource === "function") {
+    var candidates = iconCandidates(entry, fallbackId)
+    if (candidates.length > 0) {
+      var fromLib = appLibrary.iconSource(candidates)
+      if (fromLib) return fromLib
+    }
+  }
   var themed = icon ? quickshell.iconPath(icon, true) : ""
   if (themed) return themed
   var byId = fallbackId ? quickshell.iconPath(stripDesktop(fallbackId).toLowerCase(), true) : ""
@@ -68,12 +134,24 @@ function iconSource(quickshell, entry, fallbackId) {
   return quickshell.iconPath("application-x-executable", "")
 }
 
-// Abre pelo mesmo caminho do lançador do Omarchy: gtk-launch dentro de um
-// escopo do uwsm, para o app não herdar o serviço do compositor.
-function launch(quickshell, desktopId) {
+// Abre pelo mesmo caminho do lançador do Omarchy: apps TUI via omarchy-launch-tui
+// (que nomeia a janela como org.omarchy.<cmd>) e GUI via gtk-launch no uwsm.
+function launch(quickshell, desktopId, desktopEntries) {
   var id = stripDesktop(desktopId)
   if (!id) return
-  quickshell.execDetached(["uwsm-app", "--", "gtk-launch", id + ".desktop"])
+  var entry = desktopEntries ? desktopEntries.byId(id) : null
+  if (entry && entry.runInTerminal && entry.command && entry.command.length > 0) {
+    var cmd = []
+    for (var i = 0; i < entry.command.length; i++) {
+      var word = String(entry.command[i] || "")
+      if (!/^%[a-zA-Z]$/.test(word)) cmd.push(word)
+    }
+    if (cmd.length > 0) {
+      quickshell.execDetached(["omarchy-launch-tui"].concat(cmd))
+      return
+    }
+  }
+  quickshell.execDetached(["uwsm-app", "--", "gtk-launch", "--", id + ".desktop"])
 }
 
 // Classe de janela -> chave estável de app, para agrupar janelas no Dock e no
@@ -90,10 +168,10 @@ function sameApp(desktopEntries, windowClass, desktopId, index) {
 
 // Em teste (POMAR_TEST=1) nada é aberto de verdade: só fica anotado no log.
 // Defesa extra: o harness também troca uwsm-app e gtk-launch por dublês.
-function launchGuarded(quickshell, desktopId) {
+function launchGuarded(quickshell, desktopId, desktopEntries) {
   if (quickshell.env("POMAR_TEST") === "1") {
     console.log("POMAR_LAUNCH " + stripDesktop(desktopId))
     return
   }
-  launch(quickshell, desktopId)
+  launch(quickshell, desktopId, desktopEntries)
 }

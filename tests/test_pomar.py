@@ -416,7 +416,7 @@ class OldBarBackupTest(IsolatedTestCase):
         self.assertOk(box.pomar("bar", "mac"))
         self.assertEqual(box.shell_json()["bar"]["layout"]["left"],
                          [{"id": "pomar.menubar"}, {"id": "omarchy.workspaces"}])
-        self.assertEqual(json.loads(backup.read_text())["rules"], 2)
+        self.assertEqual(json.loads(backup.read_text())["rules"], 3)
 
         shell = box.shell_json()
         shell["bar"]["layout"]["left"] = [{"id": "pomar.menubar"}]  # a pessoa tirou as mesas
@@ -424,6 +424,203 @@ class OldBarBackupTest(IsolatedTestCase):
         self.assertOk(box.pomar("bar", "mac"))
         self.assertEqual(box.shell_json()["bar"]["layout"]["left"], [{"id": "pomar.menubar"}],
                          "com a cópia já nas regras novas, vale o que a pessoa escolheu")
+
+
+class Omarchy46BarAndDockTest(IsolatedTestCase):
+    """Compatibilidade com o Omarchy 4.6: barra de 6 seções (centerBegin,
+    centerEnd, tray), bar.background e coordenação reversível do dock nativo."""
+
+    SHELL_46 = {
+        "version": 1,
+        "idle": {"screensaver": 150, "lock": 300},
+        "bar": {
+            "position": "top",
+            "background": "glassy",
+            "layout": {
+                "left": [{"id": "omarchy.menu"}, {"id": "omarchy.workspaces"}],
+                "centerBegin": [{"id": "omarchy.indicators"}],
+                "center": [{"id": "omarchy.clock", "format": "dddd HH:mm"}],
+                "centerEnd": [{"id": "omarchy.elsewhen"}, {"id": "omarchy.weather"}],
+                "right": [{"id": "omarchy.tray"}, {"id": "omarchy.power"}],
+                "tray": [{"id": "superwhisper.panel"}],
+            },
+        },
+        "dock": {
+            "position": "bottom",
+            "visibility": "hidden",
+            "pinned": ["folio", "omarchy-browser"],
+        },
+        "plugins": [],
+    }
+
+    def test_six_section_bar_and_background_roundtrip_byte_for_byte(self):
+        box = self.sandbox(shell_json=self.SHELL_46)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+
+        self.assertOk(box.pomar("bar", "mac"))
+        bar = box.shell_json()["bar"]
+        self.assertEqual(bar["background"], "opaque")
+        layout = bar["layout"]
+        self.assertEqual(layout["left"], [{"id": "pomar.menubar"}, {"id": "omarchy.workspaces"}])
+        self.assertEqual(layout["centerBegin"], [])
+        self.assertEqual(layout["center"], [])
+        self.assertEqual(layout["centerEnd"], [])
+        self.assertEqual(layout["tray"], [{"id": "superwhisper.panel"}], "a gaveta tray fica intacta")
+        self.assertEqual(layout["right"], [
+            {"id": "omarchy.indicators"},
+            {"id": "omarchy.elsewhen"},
+            {"id": "omarchy.weather"},
+            {"id": "omarchy.tray"},
+            {"id": "omarchy.power"},
+            {"id": "omarchy.clock", "format": MAC_CLOCK},
+        ])
+
+        self.assertOk(box.pomar("bar", "restore"))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_native_dock_turns_off_under_pomarchy_and_restores_byte_for_byte(self):
+        box = self.sandbox(shell_json=self.SHELL_46)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+        theme = box.path(".local/state/omarchy/current/theme.name")
+        backup = box.path(".local/state/pomar/dock-backup.json")
+
+        theme.write_text("pomarchy\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        dock = box.shell_json()["dock"]
+        self.assertEqual(dock["visibility"], "off")
+        self.assertEqual(dock["position"], "bottom")
+        self.assertEqual(dock["pinned"], ["folio", "omarchy-browser"])
+        self.assertTrue(backup.is_file())
+
+        # Desligar o Dock do Pomarchy devolve o dock nativo do Omarchy.
+        box.path(".config/pomar").mkdir(parents=True, exist_ok=True)
+        box.path(".config/pomar/settings.json").write_text(json.dumps({"dock": {"enabled": False}}))
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(backup.exists())
+
+        # Religa o Dock do Pomarchy e depois sai do tema: volta byte a byte.
+        box.path(".config/pomar/settings.json").write_text(json.dumps({"dock": {"enabled": True}}))
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+
+        theme.write_text("tokyo-night\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(backup.exists())
+
+    def test_native_dock_already_off_is_not_turned_back_on(self):
+        shell = json.loads(json.dumps(self.SHELL_46))
+        shell["dock"]["visibility"] = "off"
+        box = self.sandbox(shell_json=shell)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+        theme = box.path(".local/state/omarchy/current/theme.name")
+
+        theme.write_text("pomarchy\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertFalse(box.path(".local/state/pomar/dock-backup.json").exists())
+        theme.write_text("tokyo-night\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_native_dock_without_explicit_visibility_restores_cleanly(self):
+        shell = json.loads(json.dumps(self.SHELL_46))
+        del shell["dock"]["visibility"]
+        box = self.sandbox(shell_json=shell)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+        theme = box.path(".local/state/omarchy/current/theme.name")
+
+        theme.write_text("pomarchy\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+        theme.write_text("tokyo-night\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_clock_in_tray_moves_to_right_without_duplicating(self):
+        shell = json.loads(json.dumps(self.SHELL_46))
+        shell["bar"]["layout"]["center"] = []
+        shell["bar"]["layout"]["tray"] = [
+            {"id": "omarchy.clock", "format": "HH:mm"},
+            {"id": "superwhisper.panel"},
+        ]
+        box = self.sandbox(shell_json=shell)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+
+        self.assertOk(box.pomar("bar", "mac"))
+        layout = box.shell_json()["bar"]["layout"]
+        self.assertEqual(layout["tray"], [{"id": "superwhisper.panel"}])
+        clocks_in_right = [e for e in layout["right"] if e.get("id") == "omarchy.clock"]
+        self.assertEqual(len(clocks_in_right), 1)
+
+        self.assertOk(box.pomar("bar", "restore"))
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_stale_dock_auto_restore_does_not_undo_return_to_pomarchy(self):
+        box = self.sandbox(shell_json=self.SHELL_46, shell=True)
+        theme = box.path(".local/state/omarchy/current/theme.name")
+        backup = box.path(".local/state/pomar/dock-backup.json")
+        theme.write_text("pomarchy\n")
+        self.assertOk(box.pomar("dock", "auto"))
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+        self.assertTrue(backup.is_file())
+
+        # Dublê de omarchy-shell que pausa no primeiro reloadConfig até um sinal,
+        # simulando o usuário voltando ao Pomarchy enquanto a restauração antiga dormia.
+        entered = box.root / "reload-entered"
+        release = box.root / "reload-release"
+        stub = box.stubs / "omarchy-shell"
+        stub.unlink()
+        stub.write_text(
+            "#!/bin/bash\n"
+            'if [[ "$1" == shell && "$2" == ping ]]; then echo ok; exit 0; fi\n'
+            f'if [[ "$1" == shell && "$2" == reloadConfig && ! -f "{entered}" ]]; then\n'
+            f'  : >"{entered}"\n'
+            f'  for _ in $(seq 1 100); do [[ -f "{release}" ]] && break; sleep 0.05; done\n'
+            'fi\n'
+            "exit 0\n"
+        )
+        stub.chmod(0o755)
+
+        theme.write_text("tokyo-night\n")
+        env = box.env(POMAR_SHELL_SETTLE="0")
+        stale = subprocess.Popen(
+            ["bash", str(box.src / "bin/pomar"), "dock", "auto"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        returning = None
+        try:
+            deadline = time.monotonic() + 5
+            while not entered.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertTrue(entered.exists(), "a restauração antiga não entrou em reloadConfig")
+
+            # Usuário volta ao Pomarchy e o gancho novo dispara concorrentemente.
+            theme.write_text("pomarchy\n")
+            returning = subprocess.Popen(
+                ["bash", str(box.src / "bin/pomar"), "dock", "auto"],
+                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            time.sleep(0.15)
+            release.write_text("go\n")
+
+            out_s, err_s = stale.communicate(timeout=10)
+            out_r, err_r = returning.communicate(timeout=10)
+            self.assertEqual(stale.returncode, 0, out_s + err_s)
+            self.assertEqual(returning.returncode, 0, out_r + err_r)
+        finally:
+            release.write_text("go\n")
+            for proc in (stale, returning):
+                if proc is not None and proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+        self.assertTrue(backup.is_file(), "a restauração antiga arquivou o backup do dock")
 
 
 if __name__ == "__main__":

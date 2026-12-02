@@ -109,6 +109,7 @@ PopupWindow {
           anchors.verticalCenter: parent.verticalCenter
           x: 12
           text: row.modelData.label || ""
+          textFormat: Text.PlainText
           color: row.highlighted ? "white" : (row.enabled ? Tokens.label(menu.dark) : Tokens.secondaryLabel(menu.dark))
           font.pixelSize: 13
           font.family: Style.fontFamily

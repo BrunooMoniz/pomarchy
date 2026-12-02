@@ -75,7 +75,7 @@ STUBBED = ("uwsm-app", "uwsm", "gtk-launch", "gio", "xdg-open", "xdg-settings", 
            "loginctl", "reboot", "poweroff", "shutdown", "hyprshutdown", "pomar", "omarchy", "trash-put",
            "trash-empty", "gtk-update-icon-cache", "update-desktop-database", "nautilus-trash")
 STUBBED_PREFIXES = ("omarchy-launch", "omarchy-theme", "omarchy-system", "omarchy-restart", "omarchy-refresh",
-                    "omarchy-plugin", "omarchy-bar", "omarchy-remove", "omarchy-install", "omarchy-pkg",
+                    "omarchy-plugin", "omarchy-bar", "omarchy-dock", "omarchy-remove", "omarchy-install", "omarchy-pkg",
                     "omarchy-update", "omarchy-hook", "omarchy-webapp", "omarchy-toggle", "omarchy-cmd-screen",
                     "omarchy-capture", "omarchy-branding")
 KEEP_REAL = ("omarchy-shell",)
@@ -217,6 +217,16 @@ class NestedSession:
         (self.home / ".config/hypr").mkdir(parents=True)
         for theme in (REPO / "themes").iterdir():
             (omarchy_config / "themes" / theme.name).symlink_to(theme)
+        share = self.home / ".local/share"
+        share.mkdir(parents=True, exist_ok=True)
+        # Cópias, nunca links: escrever aqui não pode atravessar para o HOME real.
+        # Antes do omarchy-theme-set para que os ícones temáticos do tema de teste
+        # sejam gerados por cima (no Omarchy 4.6 o theme-set também cria icons/).
+        for name in ("icons", "applications"):
+            source = REAL_HOME / ".local/share" / name
+            if source.is_dir():
+                shutil.copytree(source, share / name, symlinks=False, ignore_dangling_symlinks=True,
+                                dirs_exist_ok=True)
         env = {**self.base_env(), "OMARCHY_THEME_HEADLESS": "1",
                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent/pomar-test-bus"}
         subprocess.run(["omarchy-theme-set", self.theme], env=env, check=True, timeout=90,
@@ -225,13 +235,6 @@ class NestedSession:
         config.mkdir(parents=True)
         if self.settings is not None:
             (config / "settings.json").write_text(json.dumps(self.settings, indent=2) + "\n")
-        share = self.home / ".local/share"
-        share.mkdir(parents=True, exist_ok=True)
-        # Cópias, nunca links: escrever aqui não pode atravessar para o HOME real.
-        for name in ("icons", "applications"):
-            source = REAL_HOME / ".local/share" / name
-            if source.is_dir():
-                shutil.copytree(source, share / name, symlinks=False, ignore_dangling_symlinks=True)
         # Os ícones do próprio Pomarchy vêm do repositório, não da instalação da
         # máquina (que pode ser de uma versão anterior).
         apps_icons = share / "icons/hicolor/scalable/apps"
@@ -255,11 +258,14 @@ class NestedSession:
         Serviços que falam com o sistema de verdade ficam desligados."""
         return {
             "version": 1,
-            "bar": {"position": "top", "layout": {
+            "bar": {"position": "top", "background": "opaque", "layout": {
                 "left": [{"id": "pomar.menubar"}],
+                "centerBegin": [],
                 "center": [],
+                "centerEnd": [],
                 "right": [{"id": "omarchy.audio"}, {"id": "omarchy.network"}, {"id": "omarchy.power"},
                           {"id": "omarchy.clock", "format": "ddd d MMM  HH:mm"}]}},
+            "dock": {"visibility": "off"},
             "plugins": [{"id": p} for p in ("pomar.core", "pomar.dock", "pomar.launchpad", "pomar.mission",
                                               "pomar.switcher", "pomar.settings")],
             "disabledPlugins": ["omarchy.idle", "omarchy.lock", "omarchy.polkit", "omarchy.battery",
@@ -374,7 +380,14 @@ class NestedSession:
         if self.log is not None:
             self.log.close()
             self.log = None
-        self.temporary.cleanup()
+        for _ in range(20):
+            try:
+                self.temporary.cleanup()
+                break
+            except OSError:
+                time.sleep(0.15)
+        else:
+            shutil.rmtree(self.root, ignore_errors=True)
         self.runtime_temporary.cleanup()
         if check and self.before is not None:
             after = fingerprint()

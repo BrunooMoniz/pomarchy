@@ -75,7 +75,12 @@ POMAR_SETTINGS="$POMAR_CONFIG/settings.json"
 POMAR_STATE="$HOME/.local/state/pomar"
 POMAR_BACKUPS="$POMAR_STATE/backup"
 POMAR_BAR_BACKUP="$POMAR_STATE/bar-backup.json"
+POMAR_DOCK_BACKUP="$POMAR_STATE/dock-backup.json"
 POMAR_PREVIOUS_THEME="$POMAR_STATE/previous-theme"
+# Suspende a sincronização automática (bar auto / dock auto) durante e após a
+# desinstalação, evitando que ganchos de tema atrasados (sobretudo com alwaysOn)
+# reapliquem a barra do Mac ou desliguem o dock nativo. O install.sh limpa.
+POMAR_AUTO_PAUSED="$POMAR_STATE/.auto-pausado"
 # O bloco do hyprland.lua anota aqui o erro quando o pomar.lua não carrega.
 POMAR_HYPR_ERROR="$POMAR_STATE/hypr-erro"
 # Reinício do shell que ficou para depois (a tela estava bloqueada na atualização).
@@ -308,6 +313,7 @@ SHELL_JSON = HOME / ".config/omarchy/shell.json"
 SHELL_DEFAULTS = OMARCHY_PATH / "config/omarchy/shell.json"
 STATE = HOME / ".local/state/pomar"
 BAR_BACKUP = STATE / "bar-backup.json"
+DOCK_BACKUP = STATE / "dock-backup.json"
 BAR_CHOICE = STATE / "barra"
 # Como estava o shell.json antes de o Pomarchy criá-lo ou enchê-lo (ausente ou
 # vazio), para o desinstalador devolver igual.
@@ -325,11 +331,14 @@ WORKSPACES = "omarchy.workspaces"
 CLOCK = "omarchy.clock"
 MAC_CLOCK_FORMAT = "ddd d MMM  HH:mm"
 # Versão das regras do `bar mac`. Até a 1 (versão d8ff529 e anteriores), as
-# mesas e os menus clonados saíam da barra; desde a 2, ficam.
-MAC_RULES = 2
-SECTIONS = ("left", "center", "right")
+# mesas e os menus clonados saíam da barra; na 2, passaram a ficar; na 3
+# (Omarchy 4.6), a barra trata as 6 seções (centerBegin, centerEnd, tray) e
+# garante o fundo translúcido do tema (background = "opaque").
+MAC_RULES = 3
+BAR_SECTIONS = ("left", "centerBegin", "center", "centerEnd", "right")
+SECTIONS = ("left", "centerBegin", "center", "centerEnd", "right", "tray")
 MINIMIZED = "special:pomar-minimized"
-FALLBACK_SHELL = '{\n  "version": 1,\n  "bar": {\n    "layout": {\n      "left": [],\n      "center": [],\n      "right": []\n    }\n  },\n  "plugins": []\n}\n'
+FALLBACK_SHELL = '{\n  "version": 1,\n  "bar": {\n    "position": "top",\n    "background": "none",\n    "layout": {\n      "left": [],\n      "centerBegin": [],\n      "center": [],\n      "centerEnd": [],\n      "right": []\n    }\n  },\n  "plugins": []\n}\n'
 # Nome das pastas de versão: sha do git (com -dirty) ou versão-data-hora.
 RELEASE_NAME = re.compile(r"(?:[0-9a-f]{7,40}(?:-dirty)?|[0-9][0-9A-Za-z.+~_]*-\d{8}-\d{6})")
 
@@ -594,62 +603,79 @@ def menu_widget(section, wid):
 
 def mac_bar(bar):
     """Barra de menus do Mac com o melhor do Omarchy: à esquerda o menu do
-    Pomarchy e as mesas do Omarchy; à direita, o que estava no centro e na
-    direita (sem repetir) e o relógio por último. Só sai da barra o logo/menu
-    do Omarchy (o menu do Pomarchy faz o papel dele e abre o menu do Omarchy);
-    cada item leva junto as suas opções."""
+    Pomarchy e as mesas do Omarchy; à direita, o que estava no centro
+    (centerBegin, center, centerEnd) e na direita (sem repetir) e o relógio por
+    último; a gaveta `tray` fica intacta. Só sai da barra o logo/menu do Omarchy
+    (o menu do Pomarchy faz o papel dele e abre o menu do Omarchy); cada item
+    leva junto as suas opções. `background = "opaque"` faz o Omarchy 4.6 pintar
+    o fundo translúcido do shell.bar.toml (com o desfoque do Hyprland atrás)."""
     bar = copy.deepcopy(bar) if isinstance(bar, dict) else {}
     sections, layout = layout_of(bar)
     everything = [entry for name in SECTIONS for entry in sections[name]]
     menubar = next((e for e in everything if entry_id(e) == MENUBAR), None) or {"id": MENUBAR}
-    clock = next((e for name in ("center", "right", "left") for e in sections[name] if entry_id(e) == CLOCK), None)
+    orig_clock = next((e for name in ("center", "centerBegin", "centerEnd", "right", "left", "tray")
+                       for e in sections[name] if entry_id(e) == CLOCK), None)
 
     def leaves(section, entry):
         wid = entry_id(entry)
         return wid in ("omarchy.menu", WORKSPACES, MENUBAR) or menu_widget(section, wid)
 
     right = []
-    for name in SECTIONS:
+    for name in BAR_SECTIONS:
         for entry in sections[name]:
-            if entry is clock or leaves(name, entry) or any(same_entry(entry, kept) for kept in right):
+            if entry is orig_clock or leaves(name, entry) or any(same_entry(entry, kept) for kept in right):
                 continue
             right.append(entry)
-    clock = copy.deepcopy(as_object(clock)) if clock is not None else {"id": CLOCK}
-    clock["format"] = MAC_CLOCK_FORMAT
-    right.append(clock)
+    mac_clock = copy.deepcopy(as_object(orig_clock)) if orig_clock is not None else {"id": CLOCK}
+    mac_clock["format"] = MAC_CLOCK_FORMAT
+    right.append(mac_clock)
     layout = dict(layout)
     workspaces = next((e for e in everything if entry_id(e) == WORKSPACES), None)
     layout["left"] = [menubar] + ([copy.deepcopy(workspaces)] if workspaces is not None else [])
+    for extra_center in ("centerBegin", "centerEnd"):
+        if extra_center in layout:
+            layout[extra_center] = []
     layout["center"] = []
     layout["right"] = right
+    if "tray" in layout and isinstance(layout.get("tray"), list):
+        layout["tray"] = [e for e in sections["tray"] if e is not orig_clock and not leaves("tray", e)]
+    bar["background"] = "opaque"
     bar["layout"] = layout
     return bar
 
 
 def restore_bar(current, saved):
-    """A barra guardada, mais (à direita) o que a pessoa pôs na barra depois.
-    O que o próprio `bar mac` acrescentou (o menu do Pomarchy e, se a barra não
-    tinha, o relógio) não conta como coisa nova."""
+    """A barra guardada, mais (à direita, ou na gaveta tray se veio dela) o que
+    a pessoa pôs na barra depois. O que o próprio `bar mac` acrescentou (o menu
+    do Pomarchy e, se a barra não tinha, o relógio) não conta como coisa nova."""
     restored = copy.deepcopy(saved) if isinstance(saved, dict) else {}
     saved_sections, _ = layout_of(restored)
     known = {entry_id(e) for name in SECTIONS for e in saved_sections[name]}
     added_by_mac = {MENUBAR, CLOCK}
     current_sections, _ = layout_of(current)
     extras = []
+    tray_extras = []
     for name in SECTIONS:
+        target_list = tray_extras if name == "tray" else extras
         for entry in current_sections[name]:
             wid = entry_id(entry)
-            if wid in added_by_mac or wid in known or any(same_entry(entry, kept) for kept in extras):
+            if (wid in added_by_mac or wid in known
+                    or any(same_entry(entry, kept) for kept in extras)
+                    or any(same_entry(entry, kept) for kept in tray_extras)):
                 continue
-            extras.append(copy.deepcopy(entry))
-    if extras:
+            target_list.append(copy.deepcopy(entry))
+    if extras or tray_extras:
         layout = restored.get("layout")
         if not isinstance(layout, dict):
             layout = {}
             restored["layout"] = layout
-        right = layout.get("right") if isinstance(layout.get("right"), list) else []
-        layout["right"] = right + extras
-    return restored, extras
+        if extras:
+            right = layout.get("right") if isinstance(layout.get("right"), list) else []
+            layout["right"] = right + extras
+        if tray_extras:
+            tray = layout.get("tray") if isinstance(layout.get("tray"), list) else []
+            layout["tray"] = tray + tray_extras
+    return restored, extras + tray_extras
 
 
 def read_bar_backup():
@@ -715,8 +741,9 @@ def cmd_bar_mac():
         })
     else:
         saved = read_bar_backup()
-        migrate = saved.get("rules", 1) < MAC_RULES
-        if migrate:
+        saved_rules = saved.get("rules", 1)
+        migrate = saved_rules < MAC_RULES
+        if saved_rules < 2:
             # Barra no estilo Mac feita por uma versão anterior: o que as regras
             # de hoje mantêm (mesas e menus clonados da barra original) volta,
             # uma vez só; depois disso vale o que a pessoa mudar.
@@ -1498,18 +1525,156 @@ def cmd_restore_moves():
 
 
 # ------------------------------------------------------------------- outros
-def cmd_active():
-    """Sai com 0 quando o Pomarchy está valendo (tema pomar* ou alwaysOn)."""
+def is_active():
     theme = ""
     with contextlib.suppress(OSError):
         theme = THEME_NAME.read_text(encoding="utf-8").strip()
     if theme.startswith("pomar"):
-        sys.exit(0)
+        return True
     with contextlib.suppress(OSError, ValueError):
         settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
         if isinstance(settings, dict) and settings.get("alwaysOn") is True:
-            sys.exit(0)
+            return True
+    return False
+
+
+def pomar_dock_enabled():
+    with contextlib.suppress(OSError, ValueError):
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        if isinstance(settings, dict) and isinstance(settings.get("dock"), dict):
+            return settings["dock"].get("enabled", True) is not False
+    return True
+
+
+def has_native_dock(data):
+    return isinstance(data.get("dock"), dict) or (OMARCHY_PATH / "shell/plugins/dock").is_dir()
+
+
+def read_dock_backup():
+    try:
+        backup = json.loads(DOCK_BACKUP.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        backup = None
+    if not isinstance(backup, dict) or "hadDock" not in backup:
+        raise Fail(L(f"The native dock copy in {pretty(DOCK_BACKUP)} is damaged; Pomarchy didn't change anything.",
+                     f"A cópia do dock nativo em {pretty(DOCK_BACKUP)} está danificada; o Pomarchy não mexeu em nada."))
+    return backup
+
+
+def cmd_native_dock_off():
+    """Desliga o dock nativo do Omarchy 4.6 enquanto o Dock do Pomarchy está
+    ativo, guardando a visibilidade original para devolver byte a byte."""
+    shell = ShellFile()
+    data = shell.data
+    if not has_native_dock(data):
+        emit("status", "unchanged")
+        return
+    dock = data.get("dock")
+    if isinstance(dock, dict) and dock.get("visibility") == "off" and "autohide" not in dock:
+        emit("status", "unchanged")
+        return
+    if not DOCK_BACKUP.exists():
+        STATE.mkdir(parents=True, exist_ok=True)
+        write_json(DOCK_BACKUP, {
+            "version": 1,
+            "savedAt": datetime.datetime.now().isoformat(timespec="seconds"),
+            "hadDock": "dock" in data,
+            "hadVisibility": isinstance(dock, dict) and "visibility" in dock,
+            "visibility": dock.get("visibility") if isinstance(dock, dict) else None,
+            "hadAutohide": isinstance(dock, dict) and "autohide" in dock,
+            "autohide": dock.get("autohide") if isinstance(dock, dict) else None,
+        })
+    next_dock = copy.deepcopy(dock) if isinstance(dock, dict) else {}
+    next_dock["visibility"] = "off"
+    next_dock.pop("autohide", None)
+    data["dock"] = next_dock
+    changed = shell.save()
+    emit("status", "changed" if changed else "unchanged")
+
+
+def native_dock_restore_target(data, backup):
+    data = copy.deepcopy(data)
+    dock = data.get("dock")
+    if not backup.get("hadDock", True):
+        if isinstance(dock, dict) and set(dock.keys()) <= {"visibility", "autohide"}:
+            data.pop("dock", None)
+        elif isinstance(dock, dict):
+            dock.pop("visibility", None)
+            dock.pop("autohide", None)
+    else:
+        if not isinstance(dock, dict):
+            dock = {}
+            data["dock"] = dock
+        if backup.get("hadVisibility"):
+            dock["visibility"] = backup.get("visibility")
+        else:
+            dock.pop("visibility", None)
+        if backup.get("hadAutohide"):
+            dock["autohide"] = backup.get("autohide")
+        else:
+            dock.pop("autohide", None)
+    return data
+
+
+def cmd_native_dock_restore_write():
+    if not DOCK_BACKUP.exists():
+        emit("status", "no-backup")
+        return
+    backup = read_dock_backup()
+    shell = ShellFile()
+    shell.data = native_dock_restore_target(shell.data, backup)
+    emit("status", "changed" if shell.save() else "unchanged")
+
+
+def cmd_native_dock_restore_check():
+    if not DOCK_BACKUP.exists():
+        return
+    backup = read_dock_backup()
+    shell = ShellFile()
+    target = native_dock_restore_target(shell.data, backup)
+    sys.exit(0 if target == shell.data else 1)
+
+
+def cmd_native_dock_restore_finish():
+    if not DOCK_BACKUP.exists():
+        settle_shell_origin()
+        return
+    backup = read_dock_backup()
+    shell = ShellFile()
+    target = native_dock_restore_target(shell.data, backup)
+    if target != shell.data:
+        sys.exit(1)
+    kept = STATE / "backup" / ("dock-" + datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f") + ".json")
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(DOCK_BACKUP, kept)
+    settle_shell_origin()
+    emit("status", "restored")
+
+
+def cmd_native_dock_check():
+    """Sai com 0 se não há conflito com o dock nativo do Omarchy; 1 se colide."""
+    if not (is_active() and pomar_dock_enabled()):
+        sys.exit(0)
+    try:
+        data = ShellFile().data
+    except Fail:
+        sys.exit(0)
+    if not has_native_dock(data):
+        sys.exit(0)
+    dock = data.get("dock")
+    if isinstance(dock, dict) and dock.get("visibility") == "off":
+        sys.exit(0)
     sys.exit(1)
+
+
+def cmd_active():
+    """Sai com 0 quando o Pomarchy está valendo (tema pomar* ou alwaysOn)."""
+    sys.exit(0 if is_active() else 1)
+
+
+def cmd_pomar_dock_wanted():
+    """Sai com 0 quando o Pomarchy e o seu Dock estão ativos."""
+    sys.exit(0 if (is_active() and pomar_dock_enabled()) else 1)
 
 
 def mac_bar_wanted():
@@ -1551,6 +1716,12 @@ COMMANDS = {
     "bar-restore-write": lambda a: cmd_bar_restore_write(),
     "bar-restore-check": lambda a: cmd_bar_restore_check(),
     "bar-restore-finish": lambda a: cmd_bar_restore_finish(),
+    "native-dock-off": lambda a: cmd_native_dock_off(),
+    "native-dock-restore-write": lambda a: cmd_native_dock_restore_write(),
+    "native-dock-restore-check": lambda a: cmd_native_dock_restore_check(),
+    "native-dock-restore-finish": lambda a: cmd_native_dock_restore_finish(),
+    "native-dock-check": lambda a: cmd_native_dock_check(),
+    "pomar-dock-wanted": lambda a: cmd_pomar_dock_wanted(),
     "shell-origin-note": lambda a: cmd_shell_origin_note(),
     "bar-status": lambda a: cmd_bar_status(),
     "plugins-on": lambda a: cmd_plugins_on(a),
@@ -1689,10 +1860,108 @@ cmd_open() {
   esac
 }
 
+# Serializa gravações concorrentes no shell.json (ex.: trocas rápidas de tema).
+# Usa FD 8 (separado do FD 9 de take_lock no instalador/desinstalador).
+with_shell_lock() {
+  mkdir -p "$POMAR_STATE"
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock 8
+      "$@"
+    ) 8>"$POMAR_STATE/.shell.lock"
+  else
+    "$@"
+  fi
+}
+
+auto_sync_paused() { [[ -e $POMAR_AUTO_PAUSED ]]; }
+
+dock_restore_firmly() {
+  local mode="${1:-restore}" attempt
+  if [[ $mode == auto ]]; then
+    auto_sync_paused && return 0
+    if pomar_py pomar-dock-wanted; then
+      kit native-dock-off || return 1
+      [[ $PY_STATUS != changed ]] || refresh_shell
+      return 0
+    fi
+  fi
+  if [[ ! -f $POMAR_DOCK_BACKUP ]]; then
+    kit native-dock-restore-write || return 1
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py pomar-dock-wanted; then
+        kit native-dock-off || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
+    kit native-dock-restore-finish || return 1
+    return 0
+  fi
+  for attempt in 1 2 3; do
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py pomar-dock-wanted; then
+        kit native-dock-off || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
+    kit native-dock-restore-write || return 1
+    if shell_running; then
+      omarchy-shell shell reloadConfig >/dev/null 2>&1 || true
+      sleep "${POMAR_SHELL_SETTLE:-0.5}"
+    fi
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py pomar-dock-wanted; then
+        kit native-dock-off || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
+    if pomar_py native-dock-restore-check; then
+      if [[ $mode == auto ]]; then
+        auto_sync_paused && return 0
+        if pomar_py pomar-dock-wanted; then
+          kit native-dock-off || return 1
+          [[ $PY_STATUS != changed ]] || refresh_shell
+          return 0
+        fi
+      fi
+      if kit native-dock-restore-finish; then
+        return 0
+      fi
+    fi
+  done
+  warn "$(L "The Omarchy shell kept rewriting the dock config; the saved copy stays in $(pretty "$POMAR_DOCK_BACKUP")." \
+    "O shell do Omarchy regravou a configuração do dock 3 vezes; a cópia original continua em $(pretty "$POMAR_DOCK_BACKUP").")"
+  return 1
+}
+
+_cmd_dock_locked() {
+  case "${1:-}" in
+    auto)
+      auto_sync_paused && return 0
+      if pomar_py pomar-dock-wanted; then
+        kit native-dock-off || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+      elif [[ -f $POMAR_DOCK_BACKUP ]]; then
+        dock_restore_firmly auto || return 1
+      fi
+      ;;
+    restore)
+      dock_restore_firmly restore || return 1
+      ;;
+  esac
+}
+
 cmd_dock() {
   case "${1:-}" in
     autohide) warn_if_off; pomar_event "dock:autohide-toggle" ;;
-    *) die "$(L "Usage: pomar dock autohide" "Uso: pomar dock autohide")" ;;
+    auto | restore) with_shell_lock _cmd_dock_locked "$1" ;;
+    *) die "$(L "Usage: pomar dock autohide|auto|restore" "Uso: pomar dock autohide|auto|restore")" ;;
   esac
 }
 
@@ -1700,22 +1969,64 @@ cmd_dock() {
 # ficou: com o shell rodando, pede para ele reler o arquivo e confere; se ele
 # gravou a barra antiga por cima, grava de novo (até 3 vezes).
 bar_restore_firmly() {
-  local attempt
+  local mode="${1:-restore}" attempt
+  if [[ $mode == auto ]]; then
+    auto_sync_paused && return 0
+    if pomar_py active && pomar_py mac-bar-wanted; then
+      kit bar-mac || return 1
+      [[ $PY_STATUS != changed ]] || refresh_shell
+      return 0
+    fi
+  fi
   if [[ ! -f $POMAR_BAR_BACKUP ]]; then
     kit bar-restore-write || return 1
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py active && pomar_py mac-bar-wanted; then
+        kit bar-mac || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
     kit bar-restore-finish || return 1
     return 0
   fi
   for attempt in 1 2 3; do
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py active && pomar_py mac-bar-wanted; then
+        kit bar-mac || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
     kit bar-restore-write || return 1
     if shell_running; then
       omarchy-shell shell reloadConfig >/dev/null 2>&1 || true
       sleep "${POMAR_SHELL_SETTLE:-0.5}"
     fi
+    if [[ $mode == auto ]]; then
+      auto_sync_paused && return 0
+      if pomar_py active && pomar_py mac-bar-wanted; then
+        kit bar-mac || return 1
+        [[ $PY_STATUS != changed ]] || refresh_shell
+        return 0
+      fi
+    fi
     # O finish confere de novo antes de apagar a cópia (sai com 1 se o shell
     # gravou por cima nesse meio-tempo).
-    if pomar_py bar-restore-check && kit bar-restore-finish; then
-      return 0
+    if pomar_py bar-restore-check; then
+      if [[ $mode == auto ]]; then
+        auto_sync_paused && return 0
+        if pomar_py active && pomar_py mac-bar-wanted; then
+          kit bar-mac || return 1
+          [[ $PY_STATUS != changed ]] || refresh_shell
+          return 0
+        fi
+      fi
+      if kit bar-restore-finish; then
+        return 0
+      fi
     fi
   done
   warn "$(L "The Omarchy shell wrote the previous bar back over it 3 times; the copy of the original bar is still saved." \
@@ -1724,9 +2035,7 @@ bar_restore_firmly() {
   return 1
 }
 
-# Os "|| return 1" são de propósito: chamada dentro de um "||", a função perde o
-# "set -e" e seguiria em frente depois de um erro.
-cmd_bar() {
+_cmd_bar_locked() {
   case "${1:-status}" in
     mac)
       pomar_py mac-bar-choose on || return 1
@@ -1735,20 +2044,27 @@ cmd_bar() {
       ;;
     restore)
       pomar_py mac-bar-choose off || return 1
-      bar_restore_firmly || return 1
+      bar_restore_firmly restore || return 1
       ;;
-    # A barra acompanha o tema: Pomarchy ligado, barra do Mac; desligado, a do
-    # Omarchy de antes (o gancho theme-set chama isto a cada troca de tema).
     # Pomarchy ligado e a barra do Mac escolhida: barra do Mac; senão, a do
     # Omarchy de antes (o gancho theme-set chama isto a cada troca de tema).
     auto)
+      auto_sync_paused && return 0
       if pomar_py active && pomar_py mac-bar-wanted; then
         kit bar-mac || return 1
         [[ $PY_STATUS != changed ]] || refresh_shell
       elif [[ -f $POMAR_BAR_BACKUP ]]; then
-        bar_restore_firmly || return 1
+        bar_restore_firmly auto || return 1
       fi
       ;;
+  esac
+}
+
+# Os "|| return 1" são de propósito: chamada dentro de um "||", a função perde o
+# "set -e" e seguiria em frente depois de um erro.
+cmd_bar() {
+  case "${1:-status}" in
+    mac | restore | auto) with_shell_lock _cmd_bar_locked "$1" ;;
     status) kit bar-status || return 1 ;;
     *) die "$(L "Usage: pomar bar mac|restore|auto|status" "Uso: pomar bar mac|restore|auto|status")" ;;
   esac
@@ -1891,6 +2207,13 @@ cmd_doctor() {
   fi
 
   kit bar-status || problems=$((problems + 1))
+
+  if ! pomar_py native-dock-check; then
+    bad "$(L "Omarchy's built-in dock is still active alongside the Pomarchy Dock." \
+      "O dock nativo do Omarchy continua ativo junto com o Dock do Pomarchy.")"
+    fix "$(L "run: pomar dock auto" "rode: pomar dock auto")"
+    problems=$((problems + 1))
+  fi
 
   name=$(current_theme)
   if [[ $name == pomar* ]]; then

@@ -42,10 +42,10 @@ Mac bar returns.
 
 ## Requirements
 
-- Omarchy 4 (Quattro) with Hyprland 0.56 and its Lua config (`~/.config/hypr/hyprland.lua`)
+- Omarchy 4 (Quattro) with Hyprland 0.56+ and its Lua config (`~/.config/hypr/hyprland.lua`)
 - Python 3 and git (both come with Omarchy)
 
-Pomarchy is developed and tested on Omarchy 4.0, Hyprland 0.56.2 and Quickshell 0.3.
+Pomarchy is developed and tested on Omarchy 4.0.6, 4.5 and 4.6, Hyprland 0.56 and 0.57, and Quickshell 0.3.
 It installs only for your user and never asks for administrator rights.
 
 ## Install

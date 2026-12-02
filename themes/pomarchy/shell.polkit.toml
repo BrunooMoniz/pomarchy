@@ -1,0 +1,12 @@
+[polkit]
+background = "#f6f6f8"
+background-alpha = 0.94
+text = "#1d1d1f"
+text-error = "#d70015"
+border = "#1d1d1f"
+border-error = "#d70015"
+border-alpha = 0.18
+border-width = 1
+scrim = "#000000"
+scrim-alpha = 0.16
+accent = "#007aff"

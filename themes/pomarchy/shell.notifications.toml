@@ -2,5 +2,7 @@
 background = "#f6f6f8"
 background-alpha = 0.92
 text = "#1d1d1f"
+border = "#1d1d1f"
 border-alpha = 0.16
+border-width = 1
 countdown = "#007aff"

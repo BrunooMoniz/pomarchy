@@ -26,6 +26,7 @@ Item {
   property string lang: "pt"
   property color accent: "#0a84ff"
   property var webIndex: ({})
+  property var appLibrary: null
 
   // Centro do X (em coordenadas da janela do Mission Control) e se está à vista.
   function closeInfo() {
@@ -95,7 +96,7 @@ Item {
         width: Math.min(64, parent.width * 0.4)
         height: width
         textureSize: 128
-        source: Apps.iconSource(Quickshell, root.entry, root.client ? root.client["class"] : "")
+        source: Apps.iconSource(Quickshell, root.entry, root.client ? root.client["class"] : "", root.appLibrary)
         dark: root.dark
       }
     }
@@ -147,7 +148,7 @@ Item {
     anchors.horizontalCenter: parent.horizontalCenter
     y: parent.height - height * 0.6
     textureSize: 80
-    source: Apps.iconSource(Quickshell, root.entry, root.client ? root.client["class"] : "")
+    source: Apps.iconSource(Quickshell, root.entry, root.client ? root.client["class"] : "", root.appLibrary)
     dark: root.dark
     opacity: root.chrome ? 1 : 0
     scale: root.chrome ? 1 : 0.6
@@ -173,6 +174,7 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       elide: Text.ElideRight
       text: root.client ? (root.client.title || root.appName) : ""
+      textFormat: Text.PlainText
       color: Tokens.label(root.dark)
       font.pixelSize: 13
       font.weight: Font.Medium

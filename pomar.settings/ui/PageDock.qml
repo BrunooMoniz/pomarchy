@@ -177,7 +177,7 @@ Page {
           width: 30
           height: 30
           visible: favorite.modelData !== "pomar:launchpad"
-          source: favorite.modelData === "pomar:launchpad" ? "" : Apps.iconSource(Quickshell, favorite.entry, favorite.modelData)
+          source: favorite.modelData === "pomar:launchpad" ? "" : Apps.iconSource(Quickshell, favorite.entry, favorite.modelData, app.appLibrary)
           textureSize: 60
           dark: Theme.dark
         }

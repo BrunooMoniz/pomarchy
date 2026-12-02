@@ -202,7 +202,7 @@ Scope {
   // verde guarda o espaço, e as que ficaram atrás dela não mostram botões.
   function windowsOn(monitor) {
     if (!monitor || !hypr) return []
-    if (monitor.specialWorkspace && monitor.specialWorkspace.id !== 0) return []
+    if (monitor.specialWorkspace && ((monitor.specialWorkspace.id || 0) !== 0 || String(monitor.specialWorkspace.name || "") !== "")) return []
     var active = monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
     var tiled = []
     var zoomed = []

@@ -94,6 +94,15 @@ QtObject {
     onFileChanged: reload()
   }
 
+  // O omarchy-theme-set troca a pasta current/theme inteira por rename, o que
+  // pode perder o watch do FileView: relê sempre que o Color do shell muda.
+  property Connections colorSync: Connections {
+    target: Color
+    function onBackgroundChanged() { theme.reload() }
+    function onForegroundChanged() { theme.reload() }
+    function onAccentChanged() { theme.reload() }
+  }
+
   // Papel de parede atual (caminho real; a raiz dos Ajustes resolve o link
   // ~/.local/state/omarchy/current/background). As ilustrações usam a foto
   // da própria pessoa.

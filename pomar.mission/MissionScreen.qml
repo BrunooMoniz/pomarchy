@@ -4,7 +4,6 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import qs.Commons
-import qs.Ui
 import "shared"
 import "shared/Tokens.js" as Tokens
 import "shared/Apps.js" as Apps
@@ -51,7 +50,7 @@ PanelWindow {
     if (mission.mode === "expose") {
       if (!focusedScreen) return false
       var wsName = c.workspace ? String(c.workspace.name || "") : ""
-      var minimized = wsName === mission.minimizedWorkspace
+      var minimized = mission.clients ? mission.clients.isMinimized(c) : (wsName === mission.minimizedWorkspace)
       if (wsName.indexOf("special:") === 0 && !minimized) return false
       return Apps.appKey(DesktopEntries, c["class"] || c.initialClass, mission.webIndex) === mission.exposeApp
     }
@@ -152,13 +151,24 @@ PanelWindow {
     anchors.fill: parent
     clip: true
     opacity: win.primed ? 1 : 0
-    BackgroundMedia {
+    // Image direto, como o Background do Omarchy estável: o BackgroundMedia
+    // (com vídeo) só existe na trilha dev. Papel de parede em vídeo fica sem
+    // imagem aqui; o véu escuro abaixo cobre as janelas do mesmo jeito.
+    // Base opaca: sem imagem (caminho vazio, ou vídeo na trilha dev) as
+    // janelas reais não podem aparecer atrás das miniaturas.
+    Rectangle {
+      anchors.fill: parent
+      color: Color.background
+    }
+    Image {
       x: -win.originX
       y: -win.originY
       width: win.monW
       height: win.monH
-      path: win.mission ? win.mission.wallpaper : ""
-      playbackEnabled: win.shown
+      readonly property string path: win.mission ? win.mission.wallpaper : ""
+      source: path && !Tokens.isVideoPath(path) ? Util.fileUrl(path) : ""
+      fillMode: Image.PreserveAspectCrop
+      asynchronous: true
     }
     Rectangle {
       anchors.fill: parent
@@ -253,6 +263,7 @@ PanelWindow {
         readonly property var info: win.mission.snapshotMap[modelData.address] || modelData
         client: info
         webIndex: win.mission.webIndex
+        appLibrary: win.mission.appLibrary
         toplevel: win.mission.clients.toplevelFor(modelData.address)
         source: win.localRect(info)
         target: win.targetFor(modelData.address) || win.localRect(info)
@@ -300,6 +311,7 @@ PanelWindow {
       text: win.mission.mode === "expose"
             ? I18n.tr(Strings.TABLE, "noAppWindows", win.mission.lang, win.mission.exposeName)
             : I18n.tr(Strings.TABLE, "noWindows", win.mission.lang)
+      textFormat: Text.PlainText
       color: "white"
       font.pixelSize: 20
       font.weight: Font.Medium
@@ -313,6 +325,7 @@ PanelWindow {
       visible: win.mission.mode === "expose" && win.windowList.length > 0
       opacity: win.p
       text: I18n.tr(Strings.TABLE, "allWindowsOf", win.mission.lang, win.mission.exposeName)
+      textFormat: Text.PlainText
       color: "white"
       font.pixelSize: 22
       font.weight: Font.DemiBold

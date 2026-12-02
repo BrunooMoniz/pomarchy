@@ -118,7 +118,10 @@ finish_args() {
 }
 
 LOG=""
+UNINSTALL_COMMITTED=0
+AUTO_PAUSED_HERE=0
 fail() {
+  if ((!UNINSTALL_COMMITTED && AUTO_PAUSED_HERE)); then rm -f -- "$POMAR_AUTO_PAUSED"; fi
   printf '\n%s✗ %s%s\n' "$POMAR_C_ERR" "$*" "$POMAR_C_OFF" >&2
   printf '  %s\n' "$(L "Details in $(pretty "$LOG"). You can run the uninstaller again." \
     "Detalhes em $(pretty "$LOG"). Pode rodar o desinstalador de novo.")" >&2
@@ -128,6 +131,7 @@ fail() {
 on_error() {
   local status=$? line="$1"
   trap - ERR
+  if ((!UNINSTALL_COMMITTED && AUTO_PAUSED_HERE)); then rm -f -- "$POMAR_AUTO_PAUSED"; fi
   printf '\n%s✗ %s%s\n' "$POMAR_C_ERR" "$(L "Something went wrong in the uninstaller (line $line)." \
     "Algo deu errado no desinstalador (linha $line).")" "$POMAR_C_OFF" >&2
   printf '  %s\n' "$(L "Details in $(pretty "$LOG"). You can run the uninstaller again." \
@@ -177,6 +181,15 @@ restore_minimized() {
 # Omarchy sem tema nenhum. O tema de antes só é esquecido depois da troca.
 restore_theme() {
   step 2 "$(L "Theme" "Tema")"
+  # Suspende `bar auto` e `dock auto` antes mesmo de trocar o tema, para que um
+  # gancho disparado aqui (ou atrasado, sobretudo com alwaysOn) não desfaça a
+  # restauração da barra e do dock no passo 4. Se este passo falhar antes de
+  # começar a desligar as peças, fail()/on_error() retira a marca.
+  if [[ ! -e $POMAR_AUTO_PAUSED ]]; then
+    mkdir -p "$POMAR_STATE"
+    : >"$POMAR_AUTO_PAUSED"
+    AUTO_PAUSED_HERE=1
+  fi
   local current previous=""
   current=$(current_theme)
   if [[ $current != pomar* ]]; then
@@ -193,12 +206,22 @@ restore_theme() {
     warn "$(L "The previous theme ($(theme_title "$previous")) no longer exists; used $(theme_title "$OMARCHY_DEFAULT_THEME") instead" \
       "O tema de antes ($(theme_title "$previous")) não existe mais; usei o $(theme_title "$OMARCHY_DEFAULT_THEME")")"
   else
-    fail "$(L "Couldn't switch the theme (tried $(theme_title "$previous") and $(theme_title "$OMARCHY_DEFAULT_THEME")). \
+    local fallback=""
+    if command -v omarchy-theme-default >/dev/null 2>&1; then
+      fallback=$(omarchy-theme-default 2>/dev/null | tr -d '[:space:]' || true)
+    fi
+    if [[ -n $fallback && $fallback != pomar* && $fallback != "$previous" && $fallback != "$OMARCHY_DEFAULT_THEME" ]] &&
+      omarchy theme set "$fallback" >>"$LOG" 2>&1; then
+      warn "$(L "The previous theme ($(theme_title "$previous")) no longer exists; used $(theme_title "$fallback") instead" \
+        "O tema de antes ($(theme_title "$previous")) não existe mais; usei o $(theme_title "$fallback")")"
+    else
+      fail "$(L "Couldn't switch the theme (tried $(theme_title "$previous") and $(theme_title "$OMARCHY_DEFAULT_THEME")). \
 To avoid leaving Omarchy without a theme, I stopped before removing anything. Pick another theme in \
 Menu > Style > Theme and run the uninstaller again." \
-      "Não consegui trocar o tema (tentei $(theme_title "$previous") e $(theme_title "$OMARCHY_DEFAULT_THEME")). \
+        "Não consegui trocar o tema (tentei $(theme_title "$previous") e $(theme_title "$OMARCHY_DEFAULT_THEME")). \
 Para não deixar o Omarchy sem tema, parei antes de tirar qualquer coisa. Escolha outro tema em \
 Menu > Estilo > Tema e rode o desinstalador de novo.")"
+    fi
   fi
   rm -f -- "$POMAR_PREVIOUS_THEME"
 }
@@ -222,8 +245,13 @@ collect_ids() {
   )
 }
 
+_plugins_off_locked() {
+  kit plugins-off "${POMAR_IDS[@]}"
+}
+
 turn_off_plugins() {
   step 3 "$(L "Turning off the Pomarchy plugins" "Desligando as peças do Pomarchy")"
+  UNINSTALL_COMMITTED=1
   local id
   collect_ids
   if ((${#POMAR_IDS[@]} == 0)); then
@@ -240,16 +268,30 @@ turn_off_plugins() {
   fi
   # Sem shell (ou se ele não respondeu), tira direto do shell.json; a barra de
   # menus do Pomarchy sai da barra aqui também.
-  kit plugins-off "${POMAR_IDS[@]}" || fail "$(L "Couldn't update $(pretty "$OMARCHY_SHELL_JSON")." "Não consegui atualizar o $(pretty "$OMARCHY_SHELL_JSON").")"
+  with_shell_lock _plugins_off_locked || fail "$(L "Couldn't update $(pretty "$OMARCHY_SHELL_JSON")." "Não consegui atualizar o $(pretty "$OMARCHY_SHELL_JSON").")"
   ok "$(L "${#POMAR_SHELL_IDS[@]} plugins turned off" "${#POMAR_SHELL_IDS[@]} peças desligadas")"
 }
 
 # ------------------------------------------------------------ 4. barra
+_restore_bar_locked() {
+  bar_restore_firmly restore || return 11
+  dock_restore_firmly restore || return 12
+  # Uma barra guardada que já tinha peças do Pomarchy não pode trazê-las de volta.
+  kit plugins-off "${POMAR_IDS[@]}" || return 13
+}
+
 restore_bar() {
   step 4 "$(L "Bar" "Barra")"
-  bar_restore_firmly || fail "$(L "Couldn't bring back the Omarchy bar." "Não consegui voltar a barra do Omarchy.")"
-  # Uma barra guardada que já tinha peças do Pomarchy não pode trazê-las de volta.
-  kit plugins-off "${POMAR_IDS[@]}" || fail "$(L "Couldn't update $(pretty "$OMARCHY_SHELL_JSON")." "Não consegui atualizar o $(pretty "$OMARCHY_SHELL_JSON").")"
+  # Usa o mesmo lock compartilhado de `pomar bar` e `pomar dock`, esperando
+  # qualquer chamada em curso terminar antes de restaurar o shell.json.
+  local rc=0
+  with_shell_lock _restore_bar_locked || rc=$?
+  case "$rc" in
+    0) ;;
+    11) fail "$(L "Couldn't bring back the Omarchy bar." "Não consegui voltar a barra do Omarchy.")" ;;
+    12) fail "$(L "Couldn't bring back the Omarchy dock." "Não consegui voltar o dock nativo do Omarchy.")" ;;
+    *) fail "$(L "Couldn't update $(pretty "$OMARCHY_SHELL_JSON")." "Não consegui atualizar o $(pretty "$OMARCHY_SHELL_JSON").")" ;;
+  esac
 }
 
 # ------------------------------------------------------------ 5. links

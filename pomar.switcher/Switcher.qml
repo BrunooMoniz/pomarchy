@@ -18,12 +18,14 @@ import "Strings.js" as Strings
 Item {
   id: root
 
+  property var shell: null
+  readonly property var appLibrary: shell ? shell.appLibrary : null
   property bool opened: false
   property bool shown: false
   property var apps: []
   property int index: 0
   readonly property bool dark: Tokens.isDark(Color.background)
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property bool usable: settings.active && settings.get("switcher.enabled", true)
   readonly property var webIndex: Apps.webappIndex(DesktopEntries.applications.values)
   readonly property var selectedApp: apps.length ? apps[Math.max(0, Math.min(index, apps.length - 1))] : null
@@ -55,7 +57,7 @@ Item {
       if (!byKey[key]) {
         var entry = Apps.entryFor(DesktopEntries, cls, root.webIndex)
         byKey[key] = { key: key, name: Apps.displayName(entry, cls),
-                       icon: Apps.iconSource(Quickshell, entry, cls), windows: [] }
+                       icon: Apps.iconSource(Quickshell, entry, cls, root.appLibrary), windows: [] }
         order.push(byKey[key])
       }
       byKey[key].windows.push(c)
@@ -68,7 +70,7 @@ Item {
     var all = hypr.allClients
     for (var i = 0; i < all.length; i++) {
       var ws = all[i].workspace ? String(all[i].workspace.name || "") : ""
-      if (ws.indexOf("special:") === 0 && ws !== hypr.minimizedWorkspace) continue
+      if (ws.indexOf("special:") === 0 && !hypr.isMinimized(all[i])) continue
       list.push(all[i])
     }
     root.apps = root.group(list)
@@ -284,6 +286,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
         text: root.selectedApp ? root.selectedApp.name : I18n.tr(Strings.TABLE, "noApps", root.lang)
+        textFormat: Text.PlainText
         color: Tokens.label(root.dark)
         font.pixelSize: 14
         font.weight: Font.Medium

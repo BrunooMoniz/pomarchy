@@ -120,3 +120,9 @@ function clamp(value, low, high) {
 function lerp(a, b, t) {
   return a + (b - a) * t
 }
+
+// Papel de parede em vídeo (só a trilha dev do Omarchy toca; a estável não).
+// O Omarchy estável não tem Util.isVideoPath, então a regra fica aqui.
+function isVideoPath(path) {
+  return /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(String(path || ""))
+}

@@ -20,7 +20,7 @@ Item {
   property url source: ""
 
   readonly property string link: Quickshell.env("HOME") + "/.local/state/omarchy/current/background"
-  readonly property bool video: Util.isVideoPath(path)
+  readonly property bool video: Tokens.isVideoPath(path)
   readonly property bool ready: wallpaper.status === Image.Ready
 
   // Relê o link do papel de parede. Barato; o Launchpad chama ao abrir.
@@ -70,12 +70,14 @@ Item {
 
   // Caminho real + data de modificação: a troca de tema pode regravar o
   // arquivo sem mudar o caminho, e a data serve de "versão" da imagem.
+  // Também confere que o arquivo existe antes de passar ao Image, evitando
+  // avisos quando o papel de parede do tema anterior acaba de sair do disco.
   Process {
     id: resolver
 
     property bool pending: false
 
-    command: ["bash", "-c", "p=$(readlink -f -- \"$1\") || exit 0; printf '%s\\n%s\\n' \"$p\" \"$(stat -c %Y -- \"$p\" 2>/dev/null)\"",
+    command: ["bash", "-c", "p=$(readlink -f -- \"$1\") || exit 0; [ -f \"$p\" ] || exit 0; printf '%s\\n%s\\n' \"$p\" \"$(stat -c %Y -- \"$p\" 2>/dev/null)\"",
       "pomar-launchpad", backdrop.link]
     stdout: StdioCollector {
       onStreamFinished: {
@@ -83,7 +85,7 @@ Item {
         var next = String(lines[0] || "").trim()
         var stamp = String(lines[1] || "").trim()
         if (next !== backdrop.path) backdrop.path = next
-        var url = next && !Util.isVideoPath(next) ? Util.fileUrl(next) + (stamp ? "?v=" + stamp : "") : ""
+        var url = next && !Tokens.isVideoPath(next) ? Util.fileUrl(next) + (stamp ? "?v=" + stamp : "") : ""
         if (String(url) !== String(backdrop.source)) backdrop.source = url
       }
     }
@@ -92,6 +94,17 @@ Item {
       resolver.pending = false
       resolver.running = true
     }
+  }
+
+  Timer {
+    id: themeRefresh
+    interval: 250
+    onTriggered: backdrop.refresh()
+  }
+
+  Connections {
+    target: Color
+    function onBackgroundChanged() { themeRefresh.restart() }
   }
 
   Component.onCompleted: refresh()

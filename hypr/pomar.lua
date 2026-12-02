@@ -123,9 +123,19 @@ function M.minimize_active()
   if not w or not w.address then return end
   local address = tostring(w.address)
   local at, size = w.at or {}, w.size or {}
+  local ws = w.workspace and w.workspace.id or nil
+  if not ws and hl.get_active_workspace then
+    local active = hl.get_active_workspace()
+    ws = active and active.id or nil
+  end
   emit(string.format("dock:minimizing:%s,%d,%d,%d,%d", address, at.x or 0, at.y or 0, size.x or 0, size.y or 0))
   local function hide()
     hl.dispatch(hl.dsp.window.move({ window = "address:" .. address, workspace = M.MINIMIZED, follow = false }))
+    -- Sem devolver o foco à mesa de origem, o Hyprland 0.57 deixa o foco na
+    -- janela minimizada e a próxima janela aberta cai na mesa escondida.
+    if ws and tonumber(ws) and tonumber(ws) > 0 and hl.dsp.focus then
+      hl.dispatch(hl.dsp.focus({ workspace = tostring(ws) }))
+    end
     emit("dock:minimized:" .. address)
   end
   if hl.timer then hl.timer(hide, { timeout = 70, type = "oneshot" }) else hide() end
@@ -154,8 +164,6 @@ function M.apply_look()
   hl.curve("pomarIn", { type = "bezier", points = { { 0.5, 0 }, { 0.75, 0.25 } } })
   -- Crescer para tela cheia ou maximizar: sai rápido e pousa macio, sem quique.
   hl.curve("pomarZoom", { type = "bezier", points = { { 0.16, 1 }, { 0.3, 1 } } })
-  -- O Hyprland 0.56 chama o amortecimento de "dampening" (a wiki diz "damping").
-  hl.curve("pomarSpring", { type = "spring", mass = 1, stiffness = 120, dampening = 20 })
 
   -- Abrir: zoom curto de 90% para 100% com a janela aparecendo (~300 ms).
   hl.animation({ leaf = "windowsIn", enabled = true, speed = 3.0, bezier = "pomarOut", style = "popin 90%" })
@@ -174,7 +182,10 @@ function M.apply_look()
     decoration = {
       rounding = 12,
       rounding_power = 3.0,
-      blur = { enabled = true, size = 12, passes = 3, vibrancy = 0.22, noise = 0.012, popups = true },
+      blur = {
+        enabled = true, size = 12, passes = 3, vibrancy = 0.22, vibrancy_darkness = 0.15,
+        brightness = 1.0, contrast = 1.0, noise = 0.012, new_optimizations = true, popups = true,
+      },
       shadow = {
         enabled = true, range = 32, render_power = 3, offset = { 0, 8 },
         color = "rgba(0000004d)", color_inactive = "rgba(00000026)",
@@ -183,13 +194,33 @@ function M.apply_look()
     general = { gaps_in = 5, gaps_out = 10, border_size = 1 },
   })
 
-  -- Desfoque atrás das superfícies do Pomarchy. ignore_alpha deixa de fora as
-  -- áreas transparentes e as sombras, só o vidro recebe o desfoque.
-  hl.layer_rule({ match = { namespace = "^pomar-(dock|menu|switcher|tooltip)$" }, blur = true, ignore_alpha = 0.3, no_anim = true })
-  hl.layer_rule({ match = { namespace = "^pomar-settings$" }, blur = true, ignore_alpha = 0.02, no_anim = true })
+  -- Desfoque atrás da barra de menus e das superfícies do Pomarchy.
+  -- ignore_alpha deixa de fora as áreas transparentes e as sombras, só o vidro
+  -- recebe o desfoque.
+  hl.layer_rule({ match = { namespace = "^omarchy-bar$" }, blur = true, ignore_alpha = 0.2 })
+  hl.layer_rule({ match = { namespace = "^pomar-(dock|menu|switcher|tooltip)$" }, blur = true, ignore_alpha = 0.3, no_anim = true, animation = "none" })
+  hl.layer_rule({ match = { namespace = "^pomar-settings$" }, blur = true, ignore_alpha = 0.02, no_anim = true, animation = "none" })
+  hl.layer_rule({ match = { namespace = "^pomar-window-controls$" }, no_anim = true, animation = "none" })
   -- Launchpad e Mission Control desenham o próprio fundo opaco (papel de parede),
   -- então desfocar o que está atrás seria trabalho de GPU jogado fora.
-  hl.layer_rule({ match = { namespace = "^pomar-(launchpad|mission)$" }, no_anim = true })
+  hl.layer_rule({ match = { namespace = "^pomar-(launchpad|mission)$" }, no_anim = true, animation = "none" })
+end
+
+-- O Omarchy 4.6 registra estes gestos padrão em default/hypr/gestures.lua; o
+-- Hyprland 0.57 rejeita tanto um gesto repetido quanto um "unset" de um gesto
+-- que não existe, então só limpamos exatamente os que o módulo carregou.
+local OMARCHY_DEFAULT_GESTURES = {
+  spaces = { [3] = { "left", "right" }, [4] = { "left", "right" } },
+  mission = { [3] = { "up", "down" }, [4] = { "down" } },
+}
+
+local function unset_omarchy_gestures(axis, count)
+  if not (package and package.loaded and package.loaded["default.hypr.gestures"]) then return end
+  local dirs = OMARCHY_DEFAULT_GESTURES[axis] and OMARCHY_DEFAULT_GESTURES[axis][count]
+  if not dirs then return end
+  for _, dir in ipairs(dirs) do
+    pcall(hl.gesture, { fingers = count, direction = dir, action = "unset" })
+  end
 end
 
 function M.apply_input(settings)
@@ -209,14 +240,22 @@ function M.apply_input(settings)
   })
 
   local g = settings.gestures
+  _G._pomar_gestures = {}
   if not g.enabled then return end
 
-  hl.gesture({ fingers = fingers(g.spacesFingers, 3), direction = "horizontal", action = "workspace" })
+  local spaces_n = fingers(g.spacesFingers, 3)
+  unset_omarchy_gestures("spaces", spaces_n)
+  hl.gesture({ fingers = spaces_n, direction = "horizontal", action = "workspace" })
+  _G._pomar_gestures[spaces_n .. ":horizontal"] = true
   if settings.mission.enabled then
-    hl.gesture({ fingers = fingers(g.missionFingers, 3), direction = "vertical", action = live("mission") })
+    local mission_n = fingers(g.missionFingers, 3)
+    unset_omarchy_gestures("mission", mission_n)
+    hl.gesture({ fingers = mission_n, direction = "vertical", action = live("mission") })
+    _G._pomar_gestures[mission_n .. ":vertical"] = true
   end
   if g.launchpadPinch and settings.launchpad.enabled then
     hl.gesture({ fingers = 4, direction = "pinch", action = live("launchpad") })
+    _G._pomar_gestures["4:pinch"] = true
   end
 end
 
@@ -227,6 +266,19 @@ end
 -- "catchall" de propósito: ele pegaria o SHIFT de ALT+SHIFT+TAB. As saídas
 -- são soltar o ALT, ESC, ENTER, o clique no alternador e um tempo-limite no
 -- próprio plugin, que também devolve o submapa ao normal.
+-- Tira o atalho do Omarchy para pôr o nosso. O Omarchy estável (4.0.6) não
+-- tem o.rebind; a trilha dev e a 4.5 têm, com esta mesma implementação.
+-- Atenção: o hl.unbind do Hyprland apaga o acorde em TODOS os submapas, então
+-- ele tem de vir antes de qualquer define_submap que use o mesmo acorde.
+local function unbind(keys)
+  if hl.unbind then hl.unbind(keys) end
+end
+
+local function rebind(keys, description, dispatcher, options)
+  unbind(keys)
+  o.bind(keys, description, dispatcher, options)
+end
+
 function M.apply_switcher()
   local function enter(verb)
     return function()
@@ -234,6 +286,11 @@ function M.apply_switcher()
       hl.dispatch(hl.dsp.submap("pomar-switcher"))
     end
   end
+
+  -- O "focar próxima janela" do Omarchy sai primeiro: se saísse depois do
+  -- submapa, levaria junto o TAB repetido de dentro do alternador.
+  unbind("ALT + TAB")
+  unbind("ALT + SHIFT + TAB")
 
   hl.define_submap("pomar-switcher", function()
     local function stay(verb)
@@ -263,10 +320,9 @@ function M.apply_switcher()
     hl.bind("ESCAPE", leave("cancel"))
   end)
 
-  -- Substitui o "focar próxima janela" do Omarchy, que o alternador já faz
-  -- mostrando os apps. Vem depois do submapa: se ele falhar, nada entra nele.
-  o.rebind("ALT + TAB", "Alternar entre apps", enter("next"))
-  o.rebind("ALT + SHIFT + TAB", "Alternar entre apps (voltar)", enter("prev"))
+  -- A entrada vem depois do submapa: se ele falhar, nada entra nele.
+  o.bind("ALT + TAB", "Alternar entre apps", enter("next"))
+  o.bind("ALT + SHIFT + TAB", "Alternar entre apps (voltar)", enter("prev"))
 end
 
 function M.apply_keys(settings)
@@ -276,10 +332,10 @@ function M.apply_keys(settings)
     o.bind("SUPER + CTRL + DOWN", "Todas as janelas do app", function() emit("mission:expose") end)
   end
   if k.launchpad and settings.launchpad.enabled then
-    o.rebind("SUPER + ALT + SPACE", "Launchpad", function() emit("launchpad:toggle") end)
+    rebind("SUPER + ALT + SPACE", "Launchpad", function() emit("launchpad:toggle") end)
   end
   if k.minimize then
-    o.bind("SUPER + M", "Minimizar para o Dock", M.minimize_active)
+    rebind("SUPER + M", "Minimizar para o Dock", M.minimize_active)
   end
   if k.dockToggle and settings.dock.enabled then
     o.bind("SUPER + ALT + D", "Ocultar ou mostrar o Dock", function() emit("dock:autohide-toggle") end)
@@ -293,13 +349,26 @@ end
 -- fechar, minimizar e zoom (WindowControls.qml usa o mesmo valor).
 M.TITLE_GAP = 28
 
+local function as_edges(value)
+  if type(value) == "table" then return value end
+  if type(value) == "number" then return { top = value, right = value, bottom = value, left = value } end
+  return nil
+end
+
+local function is_dark_theme(theme)
+  if theme == "pomarchy-escuro" or theme == "pomar-escuro" then return true end
+  if theme == "pomarchy" or theme == "pomar" then return false end
+  local colors = read(home .. "/.local/state/omarchy/current/theme/colors.toml") or ""
+  return colors:match('mode%s*=%s*["\']dark["\']') ~= nil
+end
+
 -- A config da pessoa (hypr/looknfeel.lua) carrega depois do Pomarchy e pode
 -- definir os espaços entre janelas. Terminada a carga, só o lado de cima cresce
 -- até caber os botões; os outros lados ficam como a pessoa quis.
 function M.ensure_title_gap()
   if not hl.get_config then return end
-  local inner, outer = hl.get_config("general.gaps_in"), hl.get_config("general.gaps_out")
-  if type(inner) ~= "table" or type(outer) ~= "table" then return end
+  local inner, outer = as_edges(hl.get_config("general.gaps_in")), as_edges(hl.get_config("general.gaps_out"))
+  if not inner or not outer then return end
   local top_in = math.max(inner.top or 0, M.TITLE_GAP - (inner.bottom or 0))
   local top_out = math.max(outer.top or 0, M.TITLE_GAP)
   if top_in == inner.top and top_out == outer.top then return end
@@ -309,12 +378,160 @@ function M.ensure_title_gap()
   } })
 end
 
-function M.apply(settings)
+-- No Omarchy 4.6, default/hypr/toggles.lua carrega depois do pomar.lua e pode
+-- aplicar cantos de 6 px (corners-rounded.lua), desfoque mais escuro (glass.lua)
+-- e barras de título estilo Omarchy em janelas flutuantes (hyprbars). Este passo
+-- pós-carga preserva o visual Mac sem sobrescrever escolhas explícitas como
+-- corners-sharp.lua (rounding = 0).
+local unpack_list = table.unpack or unpack
+
+local function install_hyprbars_button_hook()
+  if not (hl.plugin and hl.plugin.hyprbars and type(hl.plugin.hyprbars.add_button) == "function") then
+    return false
+  end
+  if hl.plugin.hyprbars.add_button ~= _G._pomar_wrapped_add_button then
+    _G._pomar_raw_add_button = hl.plugin.hyprbars.add_button
+  end
+  local raw_add = _G._pomar_raw_add_button
+  local replaced = false
+  local wrapper = function(button)
+    if type(button) == "table" and (button.shape == "close" or button.shape == "tile"
+        or button.shape == "maximize" or button.shape == "minimize") then
+      if button.shape == "close" and not replaced then
+        replaced = true
+        local win = [[window = "address:%WINDOW%"]]
+        local mac_buttons = {
+          {
+            bg_color = "rgb(ff5f57)", fg_color = "rgb(4d0000)", size = 12,
+            icon = "×", shape = "close",
+            action = "hyprctl dispatch 'hl.dsp.window.close({ " .. win .. " })'",
+          },
+          {
+            bg_color = "rgb(febc2e)", fg_color = "rgb(995700)", size = 12,
+            icon = "−", shape = "minimize",
+            action = "hyprctl dispatch 'hl.dsp.event(\"pomar>>dock:minimize:%WINDOW%\")'",
+          },
+          {
+            bg_color = "rgb(28c840)", fg_color = "rgb(006500)", size = 12,
+            icon = "+", shape = "maximize",
+            action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. win .. " })'",
+          },
+        }
+        for _, spec in ipairs(mac_buttons) do raw_add(spec) end
+      end
+      return
+    end
+    return raw_add(button)
+  end
+  local ok = pcall(function()
+    hl.plugin.hyprbars.add_button = wrapper
+    _G._pomar_wrapped_add_button = wrapper
+  end)
+  return ok
+end
+
+function M.hook_mac_titlebars()
+  if not hl.plugin then return end
+  install_hyprbars_button_hook()
+  if type(hl.plugin.load) == "function" then
+    if hl.plugin.load ~= _G._pomar_wrapped_plugin_load then
+      _G._pomar_raw_plugin_load = hl.plugin.load
+    end
+    local raw_load = _G._pomar_raw_plugin_load
+    local load_wrapper = function(...)
+      local res = { raw_load(...) }
+      install_hyprbars_button_hook()
+      return unpack_list(res)
+    end
+    pcall(function()
+      hl.plugin.load = load_wrapper
+      _G._pomar_wrapped_plugin_load = load_wrapper
+    end)
+  end
+end
+
+function M.unhook_mac_titlebars()
+  if _G._pomar_raw_plugin_load and hl.plugin and hl.plugin.load == _G._pomar_wrapped_plugin_load then
+    pcall(function() hl.plugin.load = _G._pomar_raw_plugin_load end)
+  end
+  _G._pomar_wrapped_plugin_load = nil
+  if _G._pomar_raw_add_button and hl.plugin and hl.plugin.hyprbars
+      and hl.plugin.hyprbars.add_button == _G._pomar_wrapped_add_button then
+    pcall(function() hl.plugin.hyprbars.add_button = _G._pomar_raw_add_button end)
+  end
+  _G._pomar_wrapped_add_button = nil
+end
+
+function M.polish_after_toggles(theme, settings)
+  if settings.windowControls.enabled then
+    M.ensure_title_gap()
+  end
+  if not hl.get_config then return end
+
+  -- Se o toggle corners-rounded.lua do Omarchy esmagou o arredondamento para 6,
+  -- devolve o squircle do Mac (12). Cantos retos (0) continuam respeitados.
+  local corners_rounded = read(home .. "/.local/state/omarchy/toggles/hypr/corners-rounded.lua") ~= nil
+  local rounding = hl.get_config("decoration.rounding")
+  if corners_rounded and rounding == 6 then
+    hl.config({ decoration = { rounding = 12, rounding_power = 3.0 } })
+  end
+
+  -- Se glass.lua (bar-glassy / window-glassy) escureceu o blur para 0.75,
+  -- mantém o vidro claro do Mac.
+  local brightness = hl.get_config("decoration.blur.brightness")
+  if type(brightness) == "number" and brightness < 0.9 then
+    hl.config({
+      decoration = {
+        blur = {
+          enabled = true, size = 12, passes = 3, vibrancy = 0.22, vibrancy_darkness = 0.15,
+          brightness = 1.0, contrast = 1.0, noise = 0.012, new_optimizations = true, popups = true,
+        },
+      },
+    })
+  end
+
+  -- Janelas flutuantes (SUPER+T ou mesa flutuante): barra de título estilo Mac
+  -- com semáforo circular à esquerda e título centralizado.
+  if settings.windowControls.enabled and hl.plugin and hl.plugin.hyprbars then
+    local dark = is_dark_theme(theme)
+    local has_app_icon = hl.get_config("plugin.hyprbars.bar_app_icon") ~= nil
+    local opts = {
+      bar_height = M.TITLE_GAP,
+      bar_color = dark and "rgb(28282a)" or "rgb(ececef)",
+      bar_color_inactive = dark and "rgb(1c1c1e)" or "rgb(f6f6f8)",
+      col = { text = dark and "rgb(f5f5f7)" or "rgb(1d1d1f)" },
+      bar_text_font = "sans-serif",
+      bar_text_size = 13,
+      bar_text_weight = "semibold",
+      bar_text_align = "center",
+      bar_title_enabled = true,
+      bar_buttons_alignment = "left",
+      bar_part_of_window = true,
+      bar_precedence_over_border = true,
+      bar_padding = 12,
+      bar_button_padding = 8,
+      button_rounding = -1,
+      button_border_size = 1,
+      button_border_color = dark and "rgba(ffffff24)" or "rgba(0000001f)",
+      icon_on_hover = true,
+      inactive_button_color = dark and "rgb(48484a)" or "rgb(d1d1d6)",
+    }
+    if has_app_icon then opts.bar_app_icon = false end
+    pcall(hl.config, { plugin = { hyprbars = opts } })
+  end
+end
+
+function M.apply(settings, theme)
   M.apply_look()
   M.apply_input(settings)
   M.apply_keys(settings)
-  if settings.windowControls.enabled and hl.timer then
-    hl.timer(M.ensure_title_gap, { timeout = 1, type = "oneshot" })
+  if settings.windowControls.enabled then
+    M.hook_mac_titlebars()
+  else
+    M.unhook_mac_titlebars()
+  end
+  if hl.timer then
+    hl.timer(function() M.polish_after_toggles(theme or "", settings) end, { timeout = 1, type = "oneshot" })
   end
 end
 
@@ -323,10 +540,14 @@ function M.run()
   local theme = M.current_theme()
   M.active = M.is_active(theme, settings)
   if M.active then
-    M.apply(settings)
-  elseif hl.timer then
-    -- Depois de a config terminar de carregar, não no meio dela.
-    hl.timer(M.release_minimized, { timeout = 250, type = "oneshot" })
+    M.apply(settings, theme)
+  else
+    _G._pomar_gestures = {}
+    M.unhook_mac_titlebars()
+    if hl.timer then
+      -- Depois de a config terminar de carregar, não no meio dela.
+      hl.timer(M.release_minimized, { timeout = 250, type = "oneshot" })
+    end
   end
   return M.active
 end

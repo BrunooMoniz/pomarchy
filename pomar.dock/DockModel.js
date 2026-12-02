@@ -12,11 +12,25 @@ function webappHost(windowClass) { return Apps.webappHost(windowClass) }
 function execHost(execString) { return Apps.execHost(execString) }
 function webappIndex(entries) { return Apps.webappIndex(entries) }
 
-// Chave estável de app para uma janela: o id do .desktop quando existe.
-function appKey(desktopEntries, index, windowClass) {
-  var host = webappHost(windowClass)
-  if (host && index && index[host]) return index[host]
-  return Apps.appKey(desktopEntries, windowClass)
+var STAND_INS = [
+  { id: "omarchy-terminal", category: "TerminalEmulator" },
+  { id: "omarchy-browser", category: "WebBrowser" }
+]
+
+// Chave estável de app para uma janela: o id do .desktop quando existe,
+// unindo ao atalho genérico (omarchy-browser / omarchy-terminal) quando ele
+// está fixado no Dock e o app em si não está.
+function appKey(desktopEntries, index, windowClass, favorites) {
+  var entry = Apps.entryFor(desktopEntries, windowClass, index)
+  var key = entry ? entry.id : String(windowClass || "").toLowerCase()
+  if (entry && Array.isArray(favorites) && favorites.indexOf(key) < 0) {
+    var cats = entry.categories || []
+    for (var i = 0; i < STAND_INS.length; i++) {
+      var s = STAND_INS[i]
+      if (key !== s.id && favorites.indexOf(s.id) >= 0 && cats.indexOf(s.category) >= 0) return s.id
+    }
+  }
+  return key
 }
 
 // Favoritos como ids limpos (sem ".desktop"), sem repetição nem lixo.
@@ -83,7 +97,7 @@ function mergeDisplay(previousKeys, targetKeys) {
 // mensagens, e-mail, mapas, fotos, agenda, contatos, notas, música) e o
 // terminal do Omarchy no fim. Em cada grupo entra o primeiro que existir.
 var STARTER_GROUPS = [
-  ["org.gnome.Nautilus"],
+  ["folio", "org.gnome.Nautilus"],
   [LAUNCHPAD],
   ["@browser"],
   ["WhatsApp", "Google Messages", "signal", "org.telegram.desktop", "Telegram"],

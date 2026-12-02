@@ -1778,6 +1778,132 @@ class UpgradeTest(IsolatedTestCase):
         self.assertOk(box.install("--yes"))
         self.assertEqual(box.theme(), "pomarchy-escuro")
 
+    def test_omarchy_46_install_and_uninstall_roundtrips_bar_and_native_dock(self):
+        shell_46 = {
+            "version": 1,
+            "idle": {"screensaver": 150, "lock": 300},
+            "bar": {
+                "position": "top",
+                "background": "glassy",
+                "layout": {
+                    "left": [{"id": "omarchy.menu"}, {"id": "omarchy.workspaces"}],
+                    "centerBegin": [{"id": "omarchy.indicators"}],
+                    "center": [{"id": "omarchy.clock", "format": "dddd HH:mm"}],
+                    "centerEnd": [{"id": "omarchy.weather"}],
+                    "right": [{"id": "omarchy.tray"}, {"id": "omarchy.power"}],
+                    "tray": [{"id": "superwhisper.panel"}],
+                },
+            },
+            "dock": {
+                "position": "bottom",
+                "visibility": "hidden",
+                "pinned": ["folio", "omarchy-browser"],
+            },
+            "plugins": [],
+        }
+        box = self.sandbox(shell_json=shell_46)
+        (box.omarchy / "config/omarchy/shell.json").write_text(dump_shell(shell_46))
+        (box.omarchy / "shell/plugins/dock").mkdir(parents=True)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+
+        self.assertOk(box.install("--yes"))
+        installed = box.shell_json()
+        self.assertEqual(installed["bar"]["background"], "opaque")
+        self.assertEqual(installed["bar"]["layout"]["centerBegin"], [])
+        self.assertEqual(installed["bar"]["layout"]["centerEnd"], [])
+        self.assertEqual(installed["bar"]["layout"]["tray"], [{"id": "superwhisper.panel"}])
+        self.assertEqual(installed["dock"]["visibility"], "off")
+        self.assertEqual(installed["dock"]["pinned"], ["folio", "omarchy-browser"])
+
+        self.assertOk(box.uninstall())
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(box.path(".local/state/pomar/dock-backup.json").exists())
+
+    def test_upgrade_no_bar_with_no_apply_still_disables_native_dock(self):
+        # 0.1.0 instalado com --no-bar + tema pomarchy ativo -> upgrade para 0.2.0
+        # com --no-apply: o dock nativo do Omarchy 4.6 precisa desligar com backup.
+        shell_46 = json.loads(json.dumps(SHELL))
+        shell_46["dock"] = {"position": "bottom", "visibility": "always", "pinned": ["folio"]}
+        box = self.sandbox(shell_json=shell_46)
+        (box.omarchy / "shell/plugins/dock").mkdir(parents=True)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+
+        self.assertOk(box.run("bash", self.old_source(box) / "install.sh", "--yes", "--no-bar"))
+        self.assertIn(box.theme(), ("pomar", "pomarchy"))
+        # Simula 0.1.0 sem o ajuste do dock nativo: dock nativo ainda ligado e sem backup.
+        shell_before_upgrade = box.shell_json()
+        shell_before_upgrade["dock"] = {"position": "bottom", "visibility": "always", "pinned": ["folio"]}
+        path.write_text(dump_shell(shell_before_upgrade))
+        box.path(".local/state/pomar/dock-backup.json").unlink(missing_ok=True)
+
+        self.assertOk(box.install("--yes", "--no-apply"))
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+        self.assertTrue(box.path(".local/state/pomar/dock-backup.json").is_file())
+
+        self.assertOk(box.uninstall())
+        self.assertEqual(path.read_bytes(), original)
+        self.assertFalse(box.path(".local/state/pomar/dock-backup.json").exists())
+
+    def test_uninstall_with_always_on_resists_delayed_theme_hook(self):
+        # Com alwaysOn=true, um gancho de tema atrasado rodando durante ou depois
+        # da desinstalação não pode religar o menu do Pomarchy nem desligar o dock nativo.
+        shell_46 = json.loads(json.dumps(SHELL))
+        shell_46["dock"] = {"position": "bottom", "visibility": "always", "pinned": ["folio"]}
+        box = self.sandbox(shell_json=shell_46, shell=True, hypr=True)
+        (box.omarchy / "shell/plugins/dock").mkdir(parents=True)
+        path = box.path(".config/omarchy/shell.json")
+        original = path.read_bytes()
+
+        self.assertOk(box.install("--yes"))
+        settings_path = box.path(".config/pomar/settings.json")
+        settings = json.loads(settings_path.read_text())
+        settings["alwaysOn"] = True
+        settings_path.write_text(json.dumps(settings, indent=2) + "\n")
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+
+        # Simula um gancho atrasado de troca de tema rodando concorrentemente com o
+        # uninstall.sh e outro chegando logo depois de o desinstalador sair.
+        env = box.env(POMAR_SHELL_SETTLE="0")
+        pomar_bin = str(box.path(".local/share/pomar/current/bin/pomar"))
+        delayed = subprocess.Popen(
+            ["bash", "-c", f'sleep 0.1; "{pomar_bin}" bar auto; "{pomar_bin}" dock auto'],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            self.assertOk(box.uninstall(POMAR_SHELL_SETTLE="0"))
+            out_d, err_d = delayed.communicate(timeout=15)
+            self.assertEqual(delayed.returncode, 0, out_d + err_d)
+        finally:
+            if delayed.poll() is None:
+                delayed.kill()
+                delayed.communicate()
+
+        # Mesmo uma chamada atrasada após o fim da desinstalação não desfaz a restauração.
+        self.assertOk(box.run("bash", pomar_bin, "bar", "auto", env=env))
+        self.assertOk(box.run("bash", pomar_bin, "dock", "auto", env=env))
+        restored = box.shell_json()
+        self.assertEqual(restored["dock"]["visibility"], "always")
+        left_ids = [e["id"] if isinstance(e, dict) else e for e in restored["bar"]["layout"]["left"]]
+        self.assertNotIn("pomar.menubar", left_ids)
+        self.assertEqual(restored, shell_46)
+
+        # Uma tentativa posterior de --purge que falhe no passo 1 não pode apagar
+        # a pausa criada pela primeira desinstalação.
+        failed_purge = box.uninstall("--purge", POMAR_STUB_CLIENTS_FAIL="1",
+                                     POMAR_SHELL_SETTLE="0")
+        self.assertNotEqual(failed_purge.returncode, 0)
+        self.assertTrue(box.path(".local/state/pomar/.auto-pausado").exists())
+        self.assertOk(box.run("bash", pomar_bin, "bar", "auto", env=env))
+        self.assertOk(box.run("bash", pomar_bin, "dock", "auto", env=env))
+        self.assertEqual(box.shell_json(), shell_46)
+
+        # Reinstalar reativa a sincronização automática normalmente.
+        self.assertOk(box.install("--yes", POMAR_SHELL_SETTLE="0"))
+        self.assertFalse(box.path(".local/state/pomar/.auto-pausado").exists())
+        self.assertEqual(box.shell_json()["dock"]["visibility"], "off")
+
 
 if __name__ == "__main__":
     unittest.main()

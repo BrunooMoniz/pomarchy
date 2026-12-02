@@ -20,6 +20,8 @@ import "ExposeLayout.js" as ExposeLayout
 Item {
   id: root
 
+  property var shell: null
+  readonly property var appLibrary: shell ? shell.appLibrary : null
   property bool opened: false
   property string mode: ""              // "mission" ou "expose"
   property string exposeApp: ""
@@ -48,7 +50,7 @@ Item {
 
   readonly property real gestureDistance: 260
   readonly property bool dark: Tokens.isDark(Color.background)
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property bool usable: settings.active && settings.get("mission.enabled", true)
   readonly property var clients: hypr
   readonly property var workspaces: hypr.workspaces

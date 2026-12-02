@@ -19,6 +19,7 @@ Item {
   id: root
 
   // Contrato de overlay do Omarchy.
+  property var shell: null
   property bool opened: false
   // Injetado pelo shell; o ambiente é o plano B.
   property string omarchyPath: Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy"
@@ -30,7 +31,7 @@ Item {
 
   readonly property bool dark: Tokens.isDark(Color.background)
   readonly property bool available: settings.active && settings.get("launchpad.enabled", true) === true
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property bool testMode: Quickshell.env("POMAR_TEST") === "1"
 
   property var screenInfo: null
@@ -249,7 +250,7 @@ Item {
       // real); fica registrado no log o que seria executado.
       console.info("POMAR_TEST launchpad launch uwsm-app -- gtk-launch " + item.id + ".desktop")
     } else {
-      Apps.launch(Quickshell, item.id)
+      Apps.launch(Quickshell, item.id, DesktopEntries)
     }
     root.close()
   }
@@ -420,6 +421,7 @@ Item {
   Catalog {
     id: catalog
     omarchyPath: root.omarchyPath
+    appLibrary: root.shell ? root.shell.appLibrary : null
     hiddenIds: settings.get("launchpad.hidden", [])
   }
 

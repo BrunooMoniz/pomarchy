@@ -26,6 +26,10 @@ def pomar_problems(log):
         low = line.lower()
         if "pomar" not in low:
             continue
+        # Quickshell 0.3.2 avisa que ~/.config/omarchy/plugins/<x>/shared fica
+        # fora da pasta do shell. É só sobre recarga automática; o módulo carrega.
+        if "qmlscanner" in low and "outside of the config folder" in low:
+            continue
         if any(word in low for word in ("warn", "error", "typeerror", "referenceerror", "unavailable",
                                           "is not a type", "failed")):
             bad.append(line)
@@ -49,9 +53,13 @@ class PomarActiveTest(unittest.TestCase):
         cls.session = NestedSession(theme="pomarchy", settings={"language": "pt", "welcome": {"seen": True}}).start()
         cls.session.start_shell()
         time.sleep(3.5)
-        for app in ("foot", "nautilus", "foot"):
+        # Espera a janela de cada app antes de abrir o próximo: o Folio
+        # demora mais que o foot e, aparecendo depois, levaria o foco.
+        for app in ("foot", "folio", "foot"):
+            before = len(cls.session.clients())
             cls.session.spawn([app])
-            time.sleep(0.9)
+            cls.session.wait_for(lambda: len(cls.session.clients()) > before, message=f"janela do {app}")
+            time.sleep(0.5)
         time.sleep(1.0)
 
     @classmethod
@@ -206,6 +214,19 @@ class PomarActiveTest(unittest.TestCase):
         s.event("switcher:cancel")
         self.wait_state("pomar-switcher-test", lambda st: not st["opened"])
         self.assertEqual(json.loads(s.control("-j", "activewindow"))["address"], before)
+
+    def test_32_alt_tab_lives_in_the_global_map_and_in_the_submap(self):
+        # O hl.unbind do Hyprland apaga o acorde em TODOS os submapas. Na ordem
+        # certa (unbind antes do define_submap) ALT+TAB fica nos dois lugares:
+        # o global entra no alternador e, dentro do submapa, TAB de novo avança.
+        # (O harness não injeta teclas com modificador, por isso a prova é no
+        # mapa de binds do próprio Hyprland, não no plugin.)
+        ALT, SHIFT = 8, 1
+        binds = json.loads(self.session.control("-j", "binds"))
+        for mods, label in ((ALT, "ALT + TAB"), (ALT | SHIFT, "ALT + SHIFT + TAB")):
+            maps = {b["submap"] for b in binds if b["key"].upper() == "TAB" and b["modmask"] == mods}
+            self.assertIn("", maps, label + " global sumiu")
+            self.assertIn("pomar-switcher", maps, label + " sumiu do submapa")
 
     def test_40_minimize_key_action_hides_window(self):
         s = self.session

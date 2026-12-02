@@ -177,7 +177,7 @@ Item {
       Connections {
         target: cell.dock
         function onThumbRequestChanged() {
-          if (box.source) view.captureFrame()
+          if (box.source && view.hasContent) view.captureFrame()
         }
       }
     }

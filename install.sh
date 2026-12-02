@@ -797,6 +797,7 @@ main() {
   init_settings
   install_launchers
   link_command
+  rm -f -- "$POMAR_AUTO_PAUSED" # reativa sincronização automática se estava pausada por desinstalação
   enable_plugins
   if ((!BAR)); then
     pomar_py mac-bar-choose off # o gancho de troca de tema também respeita o --no-bar
@@ -809,6 +810,7 @@ main() {
       note "$(L "Everything is installed, without applying it now." "Tudo instalado, sem aplicar agora.")"
     fi
   fi
+  cmd_dock auto || fail "$(L "Couldn't adjust Omarchy's built-in dock." "Não consegui ajustar o dock nativo do Omarchy.")"
   keep_snapshot "$shell_copy" "omarchy/shell.json" "$OMARCHY_SHELL_JSON"
   summary
 }

@@ -30,6 +30,17 @@ elseif scenario == "roomy" then -- já cabe: nada a mexer
     ["general.gaps_in"] = { top = 30, right = 4, bottom = 4, left = 4 },
     ["general.gaps_out"] = { top = 40, right = 8, bottom = 8, left = 8 },
   }
+elseif scenario == "omarchy46_gestures" then
+  package.loaded["default.hypr.gestures"] = true
+elseif scenario == "hyprbars_late_load" then
+  _G._TEST_RAW_BUTTONS = {}
+  local raw_load = function()
+    hl.plugin.hyprbars = {
+      add_button = function(btn) table.insert(_G._TEST_RAW_BUTTONS, btn) end,
+    }
+  end
+  hl.plugin = { load = raw_load }
+  _G._TEST_RAW_LOAD = raw_load
 end
 
 if scenario == "release" or scenario == "minimize" then
@@ -74,4 +85,25 @@ if scenario:sub(1, 8) == "gesture:" then
   return
 end
 
-print(harness.encode({ active = M.active, calls = harness.calls }))
+if scenario == "hyprbars_late_load" then
+  -- Simula workspace-modes.lua carregando titlebars.so e registrando os 4 botões nativos.
+  hl.plugin.load("/usr/lib/omarchy-hyprland-titlebars/titlebars.so")
+  for _, shape in ipairs({ "close", "tile", "maximize", "minimize" }) do
+    hl.plugin.hyprbars.add_button({ shape = shape, icon = shape, action = "native:" .. shape })
+  end
+  local after_active = _G._TEST_RAW_BUTTONS
+  -- Depois de sair do Pomarchy, unhook devolve hl.plugin.load e add_button originais.
+  M.unhook_mac_titlebars()
+  local load_restored = hl.plugin.load == _G._TEST_RAW_LOAD
+  _G._TEST_RAW_BUTTONS = {}
+  hl.plugin.hyprbars.add_button({ shape = "close", icon = "x", action = "native:close" })
+  hl.plugin.hyprbars.add_button({ shape = "minimize", icon = "-", action = "native:minimize" })
+  print(harness.encode({
+    active_buttons = after_active,
+    load_restored = load_restored,
+    after_unhook_buttons = _G._TEST_RAW_BUTTONS,
+  }))
+  return
+end
+
+print(harness.encode({ active = M.active, gestures_state = _G._pomar_gestures, calls = harness.calls }))

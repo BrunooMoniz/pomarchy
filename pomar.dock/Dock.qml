@@ -27,6 +27,8 @@ Item {
   // ---------------------------------------------------------- contrato do shell
   // Painel keepLoaded: aparece sozinho com o tema Pomarchy ativo. O summon e o
   // hide do shell revelam e recolhem o Dock, como dock:show e dock:hide.
+  property var shell: null
+  readonly property var appLibrary: shell ? shell.appLibrary : null
   readonly property bool opened: root.shown && root.revealed
   function open(payloadJson) { root.showDock() }
   function close() { root.conceal() }
@@ -34,7 +36,7 @@ Item {
   readonly property bool testMode: Quickshell.env("POMAR_TEST") === "1"
   readonly property bool dark: Tokens.isDark(Color.background)
   readonly property string fontFamily: Style.fontFamily
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property string home: Quickshell.env("HOME")
 
   function tr(key, value) {
@@ -184,7 +186,7 @@ Item {
 
   function appKeyForClient(client) {
     var cls = String(client["class"] || client.initialClass || "")
-    return cls ? DockModel.appKey(DesktopEntries, root.webIndex, cls) : ""
+    return cls ? DockModel.appKey(DesktopEntries, root.webIndex, cls, root.favorites) : ""
   }
 
   function appItem(id, entry, group, favorite) {
@@ -197,7 +199,7 @@ Item {
       favorite: favorite,
       entry: entry,
       name: Apps.displayName(entry, id),
-      icon: Apps.iconSource(Quickshell, entry, id),
+      icon: Apps.iconSource(Quickshell, entry, id, root.appLibrary),
       windows: windows,
       minimized: minimized,
       running: windows.length + minimized.length > 0
@@ -269,7 +271,7 @@ Item {
           id: entryInfo.appId,
           address: entryInfo.client.address,
           name: title || Apps.displayName(appEntry, entryInfo.appId),
-          icon: Apps.iconSource(Quickshell, appEntry, entryInfo.appId)
+          icon: Apps.iconSource(Quickshell, appEntry, entryInfo.appId, root.appLibrary)
         })
       }
     }
@@ -613,15 +615,18 @@ Item {
     if (!addr || !c) return
     root.startGenie([addr, c.at[0], c.at[1], c.size[0], c.size[1]].join(","))
     minimizeLater.address = addr
+    minimizeLater.workspace = c.workspace && c.workspace.id > 0 ? String(c.workspace.id) : root.currentWorkspace()
     minimizeLater.restart()
   }
 
   Timer {
     id: minimizeLater
     property string address: ""
+    property string workspace: ""
     interval: 70
     onTriggered: {
       events.dispatch('hl.dsp.window.move({ window = "address:' + address + '", workspace = "special:pomar-minimized", follow = false })')
+      if (workspace) events.dispatch('hl.dsp.focus({ workspace = "' + workspace + '" })')
       root.handleEvent("minimized", address)
     }
   }
@@ -682,9 +687,9 @@ Item {
   }
 
   function launchApp(id) {
-    if (!root.testMode) { Apps.launch(Quickshell, id); return }
+    if (!root.testMode) { Apps.launch(Quickshell, id, DesktopEntries); return }
     var entry = DesktopEntries.byId(Apps.stripDesktop(id))
-    if (entry && root.testSafe(entry.execString)) root.run(["gtk-launch", Apps.stripDesktop(id) + ".desktop"])
+    if (entry && root.testSafe(entry.execString)) root.run(["gtk-launch", "--", Apps.stripDesktop(id) + ".desktop"])
   }
 
   function runAction(action) {
@@ -824,7 +829,7 @@ Item {
   readonly property bool trashFull: trashWatch.item ? trashWatch.item.count > 0 : false
   // Desenho próprio, como o do Mac, igual em qualquer tema de ícones.
   readonly property string trashIcon: Qt.resolvedUrl(root.trashFull ? "assets/trash-full.svg" : "assets/trash-empty.svg")
-  property string fileManagerId: "org.gnome.Nautilus"
+  property string fileManagerId: "folio"
 
   // A pasta precisa existir antes: sem ela o FolderListModel lista a pasta
   // de trabalho do shell. Criar as pastas é o que a própria Lixeira faz.
@@ -838,7 +843,7 @@ Item {
     id: trashWatch
     active: root.trashReady
     FolderListModel {
-      folder: "file://" + root.trashDir + "/files"
+      folder: Util.fileUrl(root.trashDir + "/files")
       showDirs: true
       showHidden: true
       showDotAndDotDot: false
@@ -870,10 +875,10 @@ Item {
   }
 
   function openTrash() {
-    // No harness abre a pasta da Lixeira de teste: trash:/// passaria pelo
-    // GVfs, que enxerga a Lixeira real.
-    var target = root.testMode ? "file://" + root.trashDir + "/files" : "trash:///"
-    root.run(["gtk-launch", root.fileManagerId + ".desktop", target])
+    // No harness e no Folio (gerenciador de arquivos do Omarchy 4.6, que não
+    // usa GVfs trash:///) abre a pasta da Lixeira diretamente.
+    var target = (root.testMode || root.fileManagerId === "folio") ? Util.fileUrl(root.trashDir + "/files") : "trash:///"
+    root.run(["gtk-launch", "--", root.fileManagerId + ".desktop", target])
   }
 
   function askEmptyTrash() {
@@ -1281,6 +1286,7 @@ Item {
         width: Math.min(implicitWidth, root.labelMaxWidth)
         elide: Text.ElideRight
         text: root.labelText
+        textFormat: Text.PlainText
         font.family: root.fontFamily
         font.pixelSize: 13
         color: Tokens.label(root.dark)
@@ -1502,6 +1508,11 @@ Item {
       root.maybeSeed()
       if (settings.active && !root.trashReady && !trashSetup.running) trashSetup.running = true
     }
+  }
+
+  Connections {
+    target: root.appLibrary
+    function onThemeRevisionChanged() { root.scheduleRebuild() }
   }
 
   Connections {

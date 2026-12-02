@@ -39,9 +39,9 @@ Item {
   readonly property bool testMode: Quickshell.env("POMAR_TEST") === "1"
   readonly property string home: Quickshell.env("HOME")
   readonly property string pluginId: manifest && manifest.id ? String(manifest.id) : "pomar.settings"
-  readonly property string lang: I18n.resolve(settings.get("language", "auto"), Quickshell.env("LANG"))
-  // Endereço provisório: trocar pelo repositório público quando existir.
-  readonly property string projectUrl: "https://example.com/pomar"
+  readonly property var appLibrary: shell ? shell.appLibrary : null
+  readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
+  readonly property string projectUrl: "https://github.com/BrunooMoniz/pomarchy"
 
   PomarSettings { id: settings }
 
@@ -181,6 +181,8 @@ Item {
     if (root.needsReload(key)) reloadTimer.restart()
     // Ligar ou desligar o Pomarchy fora dos temas dele troca também a barra.
     if (key === "alwaysOn") barTimer.restart()
+    // Coordenar o dock nativo do Omarchy 4.6 quando o Dock do Pomarchy liga/desliga.
+    if (key === "alwaysOn" || key === "dock.enabled") dockSyncTimer.restart()
   }
 
   // Valores ao vivo das réguas: a prévia acompanha o dedo e o arquivo é
@@ -241,6 +243,12 @@ Item {
     id: barTimer
     interval: 450
     onTriggered: root.run(["pomar", "bar", "auto"])
+  }
+
+  Timer {
+    id: dockSyncTimer
+    interval: 550
+    onTriggered: root.run(["pomar", "dock", "auto"])
   }
 
   // ---------------------------------------------------------------- comandos

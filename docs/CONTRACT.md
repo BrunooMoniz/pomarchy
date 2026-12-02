@@ -92,7 +92,7 @@ do Omarchy (`chrome-HOST__...`) ao .desktop certo; passe sempre que resolver app
 Abrir os Ajustes de outro plugin: `omarchy-shell shell summon pomar.settings '{"page":"dock"}'`
 (o shell só deixa cada plugin abrir a si mesmo). Apps escondidos do lançador do Omarchy:
 `$OMARCHY_PATH/default/omarchy/launcher.hides` e o script
-`$OMARCHY_PATH/shell/services/hidden-entries.sh`.
+`$OMARCHY_PATH/shell/services/desktop-entries.sh`.
 
 ## Visual
 
