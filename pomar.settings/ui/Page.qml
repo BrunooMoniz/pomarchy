@@ -1,9 +1,8 @@
 import QtQuick
 import "../shared/Tokens.js" as Tokens
 
-// Página dos Ajustes: rola sozinha, começa com o cartão de título (ícone
-// grande, nome e uma frase simples explicando para que serve) e empilha os
-// grupos abaixo com respiro constante.
+// Página dos Ajustes: rola suavemente com barra de rolagem discreta estilo Mac,
+// cartão de cabeçalho compacto opcional e grupos "inset grouped" empilhados.
 Flickable {
   id: page
 
@@ -11,7 +10,7 @@ Flickable {
   property string title: ""
   property string intro: ""
   property string glyph: ""
-  property color tint: Theme.gray
+  property color tint: Theme.macGraphite
   property bool showHeader: true
   default property alias body: column.data
 
@@ -30,13 +29,13 @@ Flickable {
     id: column
     x: Theme.pagePadX
     width: page.width - Theme.pagePadX * 2
-    topPadding: 4
-    spacing: 22
+    topPadding: 6
+    spacing: 20
 
     Rectangle {
       visible: page.showHeader
       width: parent.width
-      height: header.implicitHeight + 36
+      height: header.implicitHeight + 28
       radius: Theme.groupRadius
       color: Theme.card
       border.width: 1
@@ -45,15 +44,15 @@ Flickable {
 
       Row {
         id: header
-        x: 18
-        width: parent.width - 36
+        x: 16
+        width: parent.width - 32
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 16
+        spacing: 14
 
         IconTile {
           id: bigTile
           anchors.verticalCenter: parent.verticalCenter
-          size: 58
+          size: 46
           color: page.tint
           glyph: page.glyph
         }
@@ -61,12 +60,12 @@ Flickable {
         Column {
           width: parent.width - bigTile.width - parent.spacing
           anchors.verticalCenter: parent.verticalCenter
-          spacing: 4
+          spacing: 3
 
           Label {
             width: parent.width
             text: page.title
-            font.pixelSize: Theme.display
+            font.pixelSize: Theme.heading
             font.weight: Font.Bold
             elide: Text.ElideRight
           }
@@ -76,8 +75,9 @@ Flickable {
             visible: page.intro !== ""
             text: page.intro
             color: Theme.secondary
+            font.pixelSize: Theme.small
             wrapMode: Text.WordWrap
-            lineHeight: 1.12
+            lineHeight: 1.15
           }
         }
       }

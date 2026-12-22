@@ -1,34 +1,78 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Ícone do Launchpad no Dock do Pomar: grade de apps num bloco grafite. -->
+<!-- Ícone do Launchpad no Dock do Pomarchy: squircle macOS fosco com grade 3x3 vibrante. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#606066"/>
-      <stop offset="1" stop-color="#2a2a2e"/>
+    <!-- Base squircle macOS prata/fosco elegante -->
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f6fa"/>
+      <stop offset="0.52" stop-color="#e3e7f0"/>
+      <stop offset="1" stop-color="#c9cfdc"/>
     </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.34"/>
-      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    <linearGradient id="plateSheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.72"/>
+      <stop offset="0.38" stop-color="#ffffff" stop-opacity="0.06"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <!-- 9 gradientes vibrantes (vermelho, laranja, amarelo, verde, ciano, azul, roxo, rosa, grafite) -->
+    <linearGradient id="cRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff6259"/><stop offset="1" stop-color="#d9261c"/></linearGradient>
+    <linearGradient id="cOrange" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffb124"/><stop offset="1" stop-color="#e07400"/></linearGradient>
+    <linearGradient id="cYellow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe23b"/><stop offset="1" stop-color="#e5a600"/></linearGradient>
+    <linearGradient id="cGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43e36b"/><stop offset="1" stop-color="#1da840"/></linearGradient>
+    <linearGradient id="cCyan" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6dd6ff"/><stop offset="1" stop-color="#1993d6"/></linearGradient>
+    <linearGradient id="cBlue" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b98ff"/><stop offset="1" stop-color="#0058d6"/></linearGradient>
+    <linearGradient id="cPurple" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c76df5"/><stop offset="1" stop-color="#832cb8"/></linearGradient>
+    <linearGradient id="cPink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff577b"/><stop offset="1" stop-color="#d41944"/></linearGradient>
+    <linearGradient id="cGraphite" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#767a84"/><stop offset="1" stop-color="#3a3d45"/></linearGradient>
+
+    <linearGradient id="tileGloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.38"/>
+      <stop offset="0.52" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect x="16" y="16" width="224" height="224" rx="54" fill="url(#tile)"/>
-  <rect x="17" y="17" width="222" height="222" rx="53" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="2"/>
-  <rect x="48" y="48" width="44" height="44" rx="11" fill="#ff453a"/>
-  <rect x="48" y="48" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="106" y="48" width="44" height="44" rx="11" fill="#ff9f0a"/>
-  <rect x="106" y="48" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="164" y="48" width="44" height="44" rx="11" fill="#ffd60a"/>
-  <rect x="164" y="48" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="48" y="106" width="44" height="44" rx="11" fill="#30d158"/>
-  <rect x="48" y="106" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="106" y="106" width="44" height="44" rx="11" fill="#64d2ff"/>
-  <rect x="106" y="106" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="164" y="106" width="44" height="44" rx="11" fill="#0a84ff"/>
-  <rect x="164" y="106" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="48" y="164" width="44" height="44" rx="11" fill="#5e5ce6"/>
-  <rect x="48" y="164" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="106" y="164" width="44" height="44" rx="11" fill="#bf5af2"/>
-  <rect x="106" y="164" width="44" height="44" rx="11" fill="url(#shine)"/>
-  <rect x="164" y="164" width="44" height="44" rx="11" fill="#ff375f"/>
-  <rect x="164" y="164" width="44" height="44" rx="11" fill="url(#shine)"/>
+
+  <!-- Squircle contínuo macOS (n=4.6) -->
+  <path d="M 128.00 12.00 C 189.02 12.00 211.77 12.22 227.77 28.23 C 243.78 44.23 244.00 66.98 244.00 128.00 C 244.00 189.02 243.78 211.77 227.77 227.77 C 211.77 243.78 189.02 244.00 128.00 244.00 C 66.98 244.00 44.23 243.78 28.23 227.77 C 12.22 211.77 12.00 189.02 12.00 128.00 C 12.00 66.98 12.22 44.23 28.23 28.23 C 44.23 12.22 66.98 12.00 128.00 12.00 Z" fill="url(#plate)"/>
+  <path d="M 128.00 12.00 C 189.02 12.00 211.77 12.22 227.77 28.23 C 243.78 44.23 244.00 66.98 244.00 128.00 C 244.00 189.02 243.78 211.77 227.77 227.77 C 211.77 243.78 189.02 244.00 128.00 244.00 C 66.98 244.00 44.23 243.78 28.23 227.77 C 12.22 211.77 12.00 189.02 12.00 128.00 C 12.00 66.98 12.22 44.23 28.23 28.23 C 44.23 12.22 66.98 12.00 128.00 12.00 Z" fill="url(#plateSheen)"/>
+  <path d="M 128.00 13.00 C 188.49 13.00 211.04 13.22 226.91 29.09 C 242.78 44.96 243.00 67.51 243.00 128.00 C 243.00 188.49 242.78 211.04 226.91 226.91 C 211.04 242.78 188.49 243.00 128.00 243.00 C 67.51 243.00 44.96 242.78 29.09 226.91 C 13.22 211.04 13.00 188.49 13.00 128.00 C 13.00 67.51 13.22 44.96 29.09 29.09 C 44.96 13.22 67.51 13.00 128.00 13.00 Z" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="2"/>
+  <path d="M 128.00 12.00 C 189.02 12.00 211.77 12.22 227.77 28.23 C 243.78 44.23 244.00 66.98 244.00 128.00 C 244.00 189.02 243.78 211.77 227.77 227.77 C 211.77 243.78 189.02 244.00 128.00 244.00 C 66.98 244.00 44.23 243.78 28.23 227.77 C 12.22 211.77 12.00 189.02 12.00 128.00 C 12.00 66.98 12.22 44.23 28.23 28.23 C 44.23 12.22 66.98 12.00 128.00 12.00 Z" fill="none" stroke="#000000" stroke-opacity="0.09" stroke-width="1.6"/>
+
+  <!-- Sombras sutis de profundidade sob os 9 blocos -->
+  <g fill="#1c2230" fill-opacity="0.18">
+    <rect x="44" y="47" width="46" height="46" rx="12"/>
+    <rect x="105" y="47" width="46" height="46" rx="12"/>
+    <rect x="166" y="47" width="46" height="46" rx="12"/>
+    <rect x="44" y="108" width="46" height="46" rx="12"/>
+    <rect x="105" y="108" width="46" height="46" rx="12"/>
+    <rect x="166" y="108" width="46" height="46" rx="12"/>
+    <rect x="44" y="169" width="46" height="46" rx="12"/>
+    <rect x="105" y="169" width="46" height="46" rx="12"/>
+    <rect x="166" y="169" width="46" height="46" rx="12"/>
+  </g>
+
+  <!-- Grade 3x3 de ícones vibrantes -->
+  <g>
+    <rect x="44" y="44" width="46" height="46" rx="12" fill="url(#cRed)"/>
+    <rect x="105" y="44" width="46" height="46" rx="12" fill="url(#cOrange)"/>
+    <rect x="166" y="44" width="46" height="46" rx="12" fill="url(#cYellow)"/>
+    <rect x="44" y="105" width="46" height="46" rx="12" fill="url(#cGreen)"/>
+    <rect x="105" y="105" width="46" height="46" rx="12" fill="url(#cCyan)"/>
+    <rect x="166" y="105" width="46" height="46" rx="12" fill="url(#cBlue)"/>
+    <rect x="44" y="166" width="46" height="46" rx="12" fill="url(#cPurple)"/>
+    <rect x="105" y="166" width="46" height="46" rx="12" fill="url(#cPink)"/>
+    <rect x="166" y="166" width="46" height="46" rx="12" fill="url(#cGraphite)"/>
+  </g>
+
+  <!-- Brilho especular superior e filete fino em cada mini-ícone -->
+  <g fill="url(#tileGloss)" stroke="#ffffff" stroke-opacity="0.28" stroke-width="1">
+    <rect x="44.5" y="44.5" width="45" height="45" rx="11.5"/>
+    <rect x="105.5" y="44.5" width="45" height="45" rx="11.5"/>
+    <rect x="166.5" y="44.5" width="45" height="45" rx="11.5"/>
+    <rect x="44.5" y="105.5" width="45" height="45" rx="11.5"/>
+    <rect x="105.5" y="105.5" width="45" height="45" rx="11.5"/>
+    <rect x="166.5" y="105.5" width="45" height="45" rx="11.5"/>
+    <rect x="44.5" y="166.5" width="45" height="45" rx="11.5"/>
+    <rect x="105.5" y="166.5" width="45" height="45" rx="11.5"/>
+    <rect x="166.5" y="166.5" width="45" height="45" rx="11.5"/>
+  </g>
 </svg>

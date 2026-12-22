@@ -90,6 +90,19 @@ class PomarActiveTest(unittest.TestCase):
         self.assertTrue(state["shown"])
         self.assertTrue(state["macMode"])
         self.assertEqual(state["appId"], "foot")
+        w_foot = state["width"]
+        # Alterna foco para o Folio (nome diferente) e comprova que a largura da
+        # barra superior fica 100% estável (sem empurrar menus nem mesas).
+        folio = next((c for c in self.session.clients() if c["class"] == "folio"), None)
+        if folio:
+            self.session.dispatch(f'hl.dsp.focus({{ window = "address:{folio["address"]}" }})')
+            time.sleep(0.4)
+            state_folio = ipc_json(self.session, "pomar-menubar-test", "state")
+            self.assertEqual(state_folio["width"], w_foot, f"largura da barra variou: {w_foot} vs {state_folio['width']}")
+            foot = next((c for c in self.session.clients() if c["class"] == "foot"), None)
+            if foot:
+                self.session.dispatch(f'hl.dsp.focus({{ window = "address:{foot["address"]}" }})')
+                time.sleep(0.3)
 
     def test_20_mission_control_opens_and_closes(self):
         self.session.event("mission:open")
@@ -237,6 +250,36 @@ class PomarActiveTest(unittest.TestCase):
         self.assertEqual(moved[active], "special:pomar-minimized")
         s.dispatch(f'hl.dsp.window.move({{ window = "address:{active}", workspace = "2", follow = true }})')
 
+    def test_45_trash_sounds_and_macos_menubar_and_settings_pages(self):
+        s = self.session
+        # Som da lixeira (esvaziar e mover) registrado com segurança em POMAR_TEST=1
+        self.assertEqual(s.shell_ipc("pomar-dock-test", "triggerTrashSound", "empty").strip(), "empty")
+        self.assertEqual(s.shell_ipc("pomar-dock-test", "triggerTrashSound", "move").strip(), "move")
+        time.sleep(0.2)
+        log = s.shell_log()
+        self.assertIn("POMAR_SOUND trash-empty", log)
+        self.assertIn("POMAR_SOUND trash-move", log)
+
+        # Barra de menus macOS: menus Arquivo / Janela abrem e fecham via IPC
+        s.shell_ipc("pomar-menubar-test", "openMenu", "file")
+        time.sleep(0.2)
+        mb = ipc_json(s, "pomar-menubar-test", "state")
+        self.assertEqual(mb.get("activeMenu"), "file")
+        s.shell_ipc("pomar-menubar-test", "closeAll")
+
+        # Ajustes do Sistema estilo macOS: abre em TODAS as 17 páginas sem erro de QML
+        s.shell_ipc("shell", "summon", "pomar.settings", '{"page":"dock"}')
+        time.sleep(0.8)
+        for page in ("wifi", "bluetooth", "notificacoes", "som", "geral", "aparencia",
+                     "dock", "telas", "wallpaper", "bloqueio", "bateria", "teclado",
+                     "trackpad", "mouse", "barra", "mission", "sobre"):
+            s.shell_ipc("pomar-settings-test", "click", f"goTo:{page}")
+            time.sleep(0.22)
+            st = ipc_json(s, "pomar-settings-test", "state")
+            self.assertEqual(st.get("page"), page)
+        s.shell_ipc("shell", "hide", "pomar.settings")
+        time.sleep(0.35)
+
     def test_99_no_qml_problems_after_everything(self):
         self.assertEqual(pomar_problems(self.session.shell_log()), [])
 
@@ -349,23 +392,30 @@ class WindowControlsTest(unittest.TestCase):
         ours = [w for w in info["windows"] if w["address"] in {c["address"] for c in members}]
         self.assertEqual(len(ours), 1, "um grupo de abas, um conjunto de botões")
         tab = self.clients()[ours[0]["address"]]
-        self.assertEqual(ours[0]["close"][1], tab["at"][1] - reserve - 1 - 14, "acima da barra de abas")
+        if info.get("native"):
+            self.assertEqual(ours[0]["close"][1], tab["at"][1] - 14, "barra nativa colada no topo da aba ativa")
+        else:
+            self.assertEqual(ours[0]["close"][1], tab["at"][1] - reserve - 1 - 14, "acima da barra de abas")
         s.screenshot(SHOTS / "window-controls-group.png")
-        # Um clique vindo dos botões na posição do grupo não fecha a aba escondida.
-        hidden = next(c for c in members if c["address"] != ours[0]["address"])
-        gx, gy = ours[0]["origin"]
-        s.shell_ipc("pomar-dock-test", "windowAct", "close", hidden["address"], str(gx), str(gy))
-        time.sleep(1.0)
-        self.assertIn(hidden["address"], self.clients(), "a aba escondida não fecha")
+        if not info.get("native"):
+            # Um clique vindo dos botões na posição do grupo não fecha a aba escondida.
+            hidden = next(c for c in members if c["address"] != ours[0]["address"])
+            gx, gy = ours[0]["origin"]
+            s.shell_ipc("pomar-dock-test", "windowAct", "close", hidden["address"], str(gx), str(gy))
+            time.sleep(1.0)
+            self.assertIn(hidden["address"], self.clients(), "a aba escondida não fecha")
         s.click(*ours[0]["close"])
         self.wait_for(lambda: ours[0]["address"] not in self.clients(), "o vermelho não fechou a aba")
-        # Sobrou uma aba só: ainda é grupo, com a barra de abas, e os botões ficam acima dela.
+        # Sobrou uma aba só: ainda é grupo, com a barra de abas.
         remaining = next(c for c in members if c["address"] != ours[0]["address"])
         info = self.controls()
         alone = next(w for w in info["windows"] if w["address"] == remaining["address"])
         tab = self.clients()[remaining["address"]]
         self.assertEqual(len(tab["grouped"]), 1)
-        self.assertEqual(alone["close"][1], tab["at"][1] - reserve - 1 - 14, "uma aba só também tem a barra")
+        if info.get("native"):
+            self.assertEqual(alone["close"][1], tab["at"][1] - 14, "uma aba só também tem a barra nativa")
+        else:
+            self.assertEqual(alone["close"][1], tab["at"][1] - reserve - 1 - 14, "uma aba só também tem a barra")
 
     def test_60_buttons_under_a_floating_window_let_the_click_through(self):
         s = self.session
@@ -392,10 +442,17 @@ class WindowControlsTest(unittest.TestCase):
         self.wait_for(lambda: floating not in self.clients(), "o terminal flutuante não fechou")
 
     def test_70_a_button_click_from_the_old_place_does_nothing(self):
-        # Trocar janelas de lugar pelo teclado não gera evento: o clique confere
-        # a posição numa consulta nova antes de fechar.
+        # Com hyprbars nativo do compositor, os botões acompanham a janela no
+        # renderizador sem overlay defasado; validamos que o clique real fecha.
         s = self.session
-        target = self.controls()["windows"][0]
+        info = self.controls()
+        target = info["windows"][0]
+        if info.get("native"):
+            s.click(*target["close"])
+            self.wait_for(lambda: target["address"] not in self.clients(), "o vermelho nativo não fechou")
+            return
+        # Fallback QML: trocar janelas de lugar pelo teclado não gera evento,
+        # então o clique confere a posição numa consulta nova antes de fechar.
         gx, gy = target["origin"]
         s.shell_ipc("pomar-dock-test", "windowAct", "close", target["address"], str(gx + 300), str(gy))
         time.sleep(1.0)

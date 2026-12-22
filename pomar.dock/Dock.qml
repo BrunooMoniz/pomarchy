@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
@@ -14,12 +15,13 @@ import "DockModel.js" as DockModel
 import "DockLayout.js" as DockLayout
 
 // Dock do Pomarchy, como o do Mac: favoritos, apps abertos, janelas minimizadas e
-// Lixeira num vidro no pé da tela, com ampliação, rótulo, menu de contexto,
-// arrastar para organizar e ocultação automática. Um Dock só, no monitor com
-// foco.
+// Lixeira num vidro na borda inferior, esquerda ou direita da tela, com ampliação,
+// rótulo com ponteiro, redimensionamento pelo separador, menu de contexto, arrasto
+// para organizar, sons da Lixeira e ocultação automática (inclusive em tela cheia).
+// Um Dock só, no monitor com foco.
 //
-// Toda a entrada do mouse passa por uma área única (pointerPress/Move/
-// Release), que sabe pelo layout qual item está sob o cursor. Os ganchos de
+// Toda a entrada do mouse passa por uma área única (pointerPress/Move/Release),
+// que sabe pelo layout qual item ou separador está sob o cursor. Os ganchos de
 // teste chamam essas mesmas funções.
 Item {
   id: root
@@ -29,6 +31,7 @@ Item {
   // hide do shell revelam e recolhem o Dock, como dock:show e dock:hide.
   property var shell: null
   readonly property var appLibrary: shell ? shell.appLibrary : null
+  readonly property var effectiveIconLibrary: iconIndex
   readonly property bool opened: root.shown && root.revealed
   function open(payloadJson) { root.showDock() }
   function close() { root.conceal() }
@@ -38,12 +41,18 @@ Item {
   readonly property string fontFamily: Style.fontFamily
   readonly property string lang: I18n.resolve(settings.get("language", "auto"), settings.systemLang)
   readonly property string home: Quickshell.env("HOME")
+  readonly property string omarchyPath: Quickshell.env("OMARCHY_PATH") || "/usr/share/omarchy"
 
   function tr(key, value) {
     return value === undefined ? I18n.tr(Strings.STRINGS, key, root.lang) : I18n.tr(Strings.STRINGS, key, root.lang, value)
   }
 
   PomarSettings { id: settings }
+  PomarSound { id: sound; settings: settings }
+  IconIndex {
+    id: iconIndex
+    onRevisionChanged: root.rebuild()
+  }
   HyprClients { id: hypr }
   PomarEvents {
     id: events
@@ -53,32 +62,52 @@ Item {
   }
 
   // ---------------------------------------------------------- ajustes
+  // Em tela cheia o Dock continua mapeado, mas recolhe como autohide para poder
+  // ser revelado encostando na borda da tela, igual ao macOS.
   readonly property bool shown: settings.active && settings.get("dock.enabled", true) === true
-    && !root.fullscreenActive && root.dockScreen !== null
-  readonly property int maxIconSize: Tokens.clamp(Math.round(Number(settings.get("dock.iconSize", 54)) || 54), 32, 96)
+    && root.dockScreen !== null
+  readonly property string dockPosition: {
+    var pos = String(settings.get("dock.position", "bottom") || "bottom")
+    return (pos === "left" || pos === "right") ? pos : "bottom"
+  }
+  readonly property bool vertical: root.dockPosition === "left" || root.dockPosition === "right"
+  property int liveIconSize: -1
+  readonly property int maxIconSize: root.liveIconSize > 0
+    ? root.liveIconSize
+    : Tokens.clamp(Math.round(Number(settings.get("dock.iconSize", 54)) || 54), 32, 96)
   readonly property bool magnifyEnabled: settings.get("dock.magnification", true) === true
   readonly property int magnifiedSetting: Tokens.clamp(Math.round(Number(settings.get("dock.magnifiedSize", 82)) || 82), 32, 160)
   readonly property bool autohide: settings.get("dock.autohide", false) === true
+  readonly property string minimizeEffect: settings.get("dock.minimizeEffect", "genie") === "scale" ? "scale" : "genie"
+  readonly property bool minimizeToApp: settings.get("dock.minimizeToApp", false) === true
+  readonly property bool animateOpening: settings.get("dock.animateOpening", true) === true
+  readonly property bool showIndicators: settings.get("dock.showIndicators", true) === true
   readonly property bool showRunning: settings.get("dock.showRunning", true) === true
   readonly property bool showMinimized: settings.get("dock.showMinimized", true) === true
   readonly property bool showTrash: settings.get("dock.showTrash", true) === true
   readonly property var favorites: DockModel.normalizeFavorites(settings.get("dock.favorites", []))
+  readonly property bool seeded: settings.get("dock.seeded", false) === true
 
   // ---------------------------------------------------------- medidas
-  // Proporções do Dock do Mac, derivadas do tamanho do ícone.
-  readonly property int gapSize: Math.max(4, Math.round(root.maxIconSize * 0.11))
-  readonly property int padTop: Math.max(4, Math.round(root.maxIconSize * 0.11))
-  readonly property int padBottom: Math.max(6, Math.round(root.maxIconSize * 0.15))
-  readonly property int padSide: root.padTop + 2
-  readonly property int sepWidth: Math.max(10, Math.round(root.maxIconSize * 0.3))
-  readonly property int bottomMargin: 6
+  // Proporções do Dock do Mac, derivadas do tamanho do ícone com pisos
+  // normalizados para manter respiro uniforme mesmo em ícones menores (40 px).
+  readonly property int gapSize: Math.max(6, Math.round(root.maxIconSize * 0.14))
+  readonly property int padInner: Math.max(6, Math.round(root.maxIconSize * 0.14))
+  readonly property int padOuter: Math.max(8, Math.round(root.maxIconSize * 0.18))
+  readonly property int padEnd: root.padInner + 4
+  readonly property int padTop: root.padInner
+  readonly property int padBottom: root.padOuter
+  readonly property int padSide: root.padEnd
+  readonly property int sepWidth: Math.max(14, Math.round(root.maxIconSize * 0.32))
+  readonly property int edgeMargin: 6
+  readonly property int bottomMargin: root.edgeMargin
   readonly property int dotSize: Math.max(3, Math.round(root.maxIconSize * 0.075))
-  readonly property int dotInset: Math.max(2, Math.round((root.padBottom - root.dotSize) / 2))
+  readonly property int dotInset: Math.max(2, Math.round((root.padOuter - root.dotSize) / 2))
   readonly property int labelHeight: 24
-  readonly property int labelGap: 10
-  readonly property int labelMaxWidth: 400
+  readonly property int labelGap: 12
+  readonly property int labelMaxWidth: root.vertical ? 260 : 400
 
-  // Com muitos itens o ícone encolhe para o Dock caber na tela.
+  // Com muitos itens o ícone encolhe para o Dock caber ao longo da borda.
   readonly property int iconSize: {
     var icons = 0
     var separators = 0
@@ -86,54 +115,93 @@ Item {
       if (root.targetItems[i].kind === "separator") separators++
       else icons++
     }
-    var available = root.screenWidth - 48 - separators * root.sepWidth - 2 * root.padSide
+    var available = root.mainSpan - 48 - separators * root.sepWidth - 2 * root.padEnd
     var fit = Math.floor(available / Math.max(1, icons) - root.gapSize)
     return Tokens.clamp(fit, 24, root.maxIconSize)
   }
   readonly property int magnifiedSize: root.magnifyEnabled ? Math.max(root.iconSize, root.magnifiedSetting) : root.iconSize
   readonly property int bounceHeight: Math.round(root.iconSize * 0.42)
-  readonly property int bodyHeight: root.iconSize + root.padTop + root.padBottom
-  readonly property int windowHeight: root.bottomMargin + root.bodyHeight
-    + Math.max(root.magnifiedSize - root.iconSize + root.labelGap + root.labelHeight, root.bounceHeight) + 16
+  readonly property int bodyThickness: root.iconSize + root.padInner + root.padOuter
+  readonly property int bodyHeight: root.bodyThickness
+  readonly property int bodyRadius: Math.round(Math.min(26, Math.max(14, root.bodyThickness * 0.27)))
+  readonly property int windowThickness: root.vertical
+    ? root.edgeMargin + root.bodyThickness
+      + Math.max(root.magnifiedSize - root.iconSize + root.labelGap + root.labelMaxWidth + 32, root.bounceHeight) + 16
+    : root.edgeMargin + root.bodyThickness
+      + Math.max(root.magnifiedSize - root.iconSize + root.labelGap + root.labelHeight + 8, root.bounceHeight) + 16
+  readonly property int windowHeight: root.vertical ? root.mainSpan : root.windowThickness
   readonly property int textureSize: Math.ceil(root.magnifiedSize * Math.max(1, dockWindow.devicePixelRatio || 1))
   readonly property string launchpadIcon: Qt.resolvedUrl("assets/launchpad.svg")
 
-  // Recolhido, o corpo desce para baixo da borda (com a sombra junto).
+  // Recolhido, o corpo desliza para fora da borda (com a sombra junto).
   property real slide: root.revealed ? 0 : 1
   Behavior on slide { NumberAnimation { duration: Tokens.motion.base; easing.type: Easing.OutCubic } }
-  readonly property real restBodyY: root.windowHeight - root.bottomMargin - root.bodyHeight
-  readonly property real bodyY: root.restBodyY + root.slide * (root.bodyHeight + root.bottomMargin + 30)
-  // Linha de base dos ícones: crescem e pulam para cima a partir dela.
-  readonly property real baselineY: root.bodyY + root.bodyHeight - root.padBottom
+  readonly property real reveal: 1 - root.slide
+
+  readonly property real restBodyCross: root.dockPosition === "left"
+    ? root.edgeMargin
+    : root.windowThickness - root.edgeMargin - root.bodyThickness
+  readonly property real bodyCross: root.dockPosition === "left"
+    ? root.restBodyCross - root.slide * (root.bodyThickness + root.edgeMargin + 30)
+    : root.restBodyCross + root.slide * (root.bodyThickness + root.edgeMargin + 30)
+  // Linha de base dos ícones no eixo transversal: crescem e pulam para dentro da tela.
+  readonly property real restBaseline: root.dockPosition === "left"
+    ? root.restBodyCross + root.padOuter
+    : root.restBodyCross + root.bodyThickness - root.padOuter
+  readonly property real baselineCross: root.dockPosition === "left"
+    ? root.bodyCross + root.padOuter
+    : root.bodyCross + root.bodyThickness - root.padOuter
+
+  readonly property real restBodyY: root.restBodyCross
+  readonly property real bodyY: root.bodyCross
+  readonly property real baselineY: root.baselineCross
 
   readonly property var dims: ({
     iconSize: root.iconSize,
     magnifiedSize: root.magnifiedSize,
     gap: root.gapSize,
-    edge: root.padSide - root.gapSize / 2,
+    edge: root.padEnd - root.gapSize / 2,
     sepWidth: root.sepWidth,
-    centerX: root.screenWidth / 2,
-    span: 3 * (root.iconSize + root.gapSize)
+    center: root.mainSpan / 2,
+    centerX: root.mainSpan / 2,
+    span: 3 * (root.iconSize + root.gapSize),
+    vertical: root.vertical,
+    maxLength: root.mainSpan
   })
 
   // ---------------------------------------------------------- monitor
   // Um Dock só, no monitor com foco. A troca espera o foco assentar e nunca
-  // acontece com o mouse no Dock, menu aberto ou arrastando.
+  // acontece com o mouse no Dock, menu aberto, arrastando ou redimensionando.
   property string screenName: ""
-  // Medidas pela tela, não pela janela: desmapeada (tela cheia) a janela
-  // perde a largura e o Dock voltaria encolhido.
   readonly property int screenWidth: root.dockScreen && root.dockScreen.width > 0 ? root.dockScreen.width : 1920
+  readonly property int screenHeight: root.dockScreen && root.dockScreen.height > 0 ? root.dockScreen.height : 1080
+  // Nas laterais o compositor reserva a barra superior; usar dockWindow.height
+  // mantém o Dock centrado na área útil abaixo dela.
+  readonly property int mainSpan: root.vertical
+    ? (dockWindow.height > 100 ? dockWindow.height : root.screenHeight)
+    : (dockWindow.width > 100 ? dockWindow.width : root.screenWidth)
   readonly property var dockScreen: {
     var list = Quickshell.screens
     for (var i = 0; i < list.length; i++) if (list[i].name === root.screenName) return list[i]
     return list.length > 0 ? list[0] : null
   }
 
+  readonly property real windowOriginX: root.dockPosition === "right"
+    ? root.screenWidth - (dockWindow.width > 0 ? dockWindow.width : root.windowThickness)
+    : 0
+  readonly property real windowOriginY: root.screenHeight
+    - (dockWindow.height > 0 ? dockWindow.height : (root.vertical ? root.mainSpan : root.windowThickness))
+
+  function toScreenX(windowX) { return root.windowOriginX + windowX }
+  function toScreenY(windowY) { return root.windowOriginY + windowY }
+  function fromScreenX(screenX) { return screenX - root.windowOriginX }
+  function fromScreenY(screenY) { return screenY - root.windowOriginY }
+
   function followFocusedMonitor() {
     var monitor = Hyprland.focusedMonitor
     var name = monitor ? String(monitor.name || "") : ""
     if (!name || name === root.screenName) return
-    if (root.pointerInside || root.menuOpen || root.dragActive) { screenFollow.restart(); return }
+    if (root.pointerInside || root.menuOpen || root.dragActive || root.resizing) { screenFollow.restart(); return }
     root.screenName = name
   }
 
@@ -155,6 +223,49 @@ Item {
       if (c.fullscreen === true || (typeof c.fullscreen === "number" && (c.fullscreen & 2))) return true
     }
     return false
+  }
+
+  // ---------------------------------------------------------- entradas .desktop extras
+  // Lê NoDisplay/Hidden e X-Omarchy-Dock-Click pelo desktop-entries.sh do Omarchy.
+  property var desktopHides: ({})
+  property var dockClickModes: ({})
+
+  function scanDesktopEntries() {
+    if (desktopEntryScan.running) desktopEntryScan.pending = true
+    else desktopEntryScan.running = true
+  }
+
+  function dockClickMode(id) {
+    if (root.appLibrary && typeof root.appLibrary.dockClickMode === "function") {
+      var fromLib = String(root.appLibrary.dockClickMode(id) || "")
+      if (fromLib) return fromLib
+    }
+    var clean = Apps.stripDesktop(id)
+    return clean ? String(root.dockClickModes[clean] || "") : ""
+  }
+
+  Process {
+    id: desktopEntryScan
+    property bool pending: false
+    command: ["bash", "-c",
+      'if [ -f "$1/shell/services/desktop-entries.sh" ]; then exec bash "$1/shell/services/desktop-entries.sh" "$2"; '
+      + 'elif [ -f "$1/shell/services/hidden-entries.sh" ]; then exec bash "$1/shell/services/hidden-entries.sh" "$2"; fi',
+      "pomar-dock", root.omarchyPath,
+      [Quickshell.env("XDG_CURRENT_DESKTOP"), Quickshell.env("XDG_SESSION_DESKTOP"), Quickshell.env("DESKTOP_SESSION")]
+        .filter(function(value) { return String(value || "").length > 0 }).join(":")]
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var parsed = DockModel.parseDesktopEntriesScan(text)
+        root.desktopHides = parsed.hidden
+        root.dockClickModes = parsed.dockClick
+        root.scheduleRebuild()
+      }
+    }
+    onExited: {
+      if (!desktopEntryScan.pending) return
+      desktopEntryScan.pending = false
+      desktopEntryScan.running = true
+    }
   }
 
   // ---------------------------------------------------------- itens
@@ -192,14 +303,17 @@ Item {
   function appItem(id, entry, group, favorite) {
     var windows = group ? group.windows : []
     var minimized = group ? group.minimized : []
+    var label = Apps.displayName(entry, id)
     return {
       key: "app:" + id,
       kind: "app",
       id: id,
+      desktopId: id,
       favorite: favorite,
       entry: entry,
-      name: Apps.displayName(entry, id),
-      icon: Apps.iconSource(Quickshell, entry, id, root.appLibrary),
+      name: label,
+      label: label,
+      icon: Apps.iconSource(Quickshell, entry, id, root.effectiveIconLibrary),
       windows: windows,
       minimized: minimized,
       running: windows.length + minimized.length > 0
@@ -211,16 +325,21 @@ Item {
     var favSet = ({})
     for (var f = 0; f < favs.length; f++) favSet[favs[f]] = true
 
-    // Janelas agrupadas por app, já na ordem de uso recente.
+    // Janelas agrupadas por app, já na ordem de uso recente. Diálogos filhos
+    // (toplevel.parent) pertencem à janela pai e não criam ícone fantasma,
+    // exceto se estiverem minimizados.
     var groups = ({})
     var minimizedClients = []
     var list = hypr.allClients || []
     for (var i = 0; i < list.length; i++) {
       var c = list[i]
+      var isMin = hypr.isMinimized(c)
+      var top = hypr.toplevelFor(c.address)
+      if (top && top.parent && !isMin) continue
       var appId = root.appKeyForClient(c)
       if (!appId) continue
       var group = groups[appId] || (groups[appId] = { windows: [], minimized: [] })
-      if (hypr.isMinimized(c)) {
+      if (isMin) {
         group.minimized.push(c)
         minimizedClients.push({ client: c, appId: appId })
       } else {
@@ -229,31 +348,59 @@ Item {
     }
 
     var items = []
+    var favCount = 0
     for (var j = 0; j < favs.length; j++) {
       var id = favs[j]
       if (id === DockModel.LAUNCHPAD) {
-        items.push({ key: "app:" + id, kind: "launchpad", id: id, favorite: true, name: I18n.tr(Strings.STRINGS, "launchpad", root.lang),
-                     icon: root.launchpadIcon, windows: [], minimized: [], running: false })
+        var lpName = I18n.tr(Strings.STRINGS, "launchpad", root.lang)
+        items.push({
+          key: "app:" + id, kind: "launchpad", id: id, desktopId: id, favorite: true,
+          name: lpName, label: lpName, icon: root.launchpadIcon,
+          windows: [], minimized: [], running: false
+        })
+        favCount++
+        continue
+      }
+      if (DockModel.isSettingsId(id)) {
+        var settingsEntry = DesktopEntries.byId(DockModel.SETTINGS_DESKTOP) || null
+        var settingsName = root.tr("systemSettings")
+        items.push({
+          key: "app:" + id, kind: "settings", id: id, desktopId: DockModel.SETTINGS_DESKTOP,
+          favorite: true, entry: settingsEntry, name: settingsName, label: settingsName,
+          icon: Apps.iconSource(Quickshell, settingsEntry, DockModel.SETTINGS_DESKTOP, root.effectiveIconLibrary),
+          windows: [], minimized: [], running: false
+        })
+        favCount++
         continue
       }
       // Favorito de app desinstalado some do Dock (continua nos ajustes).
       var entry = DesktopEntries.byId(id) || null
       if (!entry && !groups[id]) continue
       items.push(root.appItem(id, entry, groups[id], true))
+      favCount++
     }
 
     if (root.showRunning) {
       var running = []
-      for (var key in groups) if (!favSet[key]) running.push(key)
+      for (var key in groups) {
+        if (favSet[key]) continue
+        var runEntry = Apps.entryFor(DesktopEntries, key, root.webIndex)
+        // Filtra entradas NoDisplay=true/Hidden=true quando não são favoritos explícitos.
+        if (DockModel.isHiddenEntry(runEntry, key, root.desktopHides)) continue
+        running.push(key)
+      }
       root.runningOrder = DockModel.stableOrder(root.runningOrder, running)
+      if (favCount > 0 && root.runningOrder.length > 0) {
+        items.push({ key: "sep-running", kind: "separator", name: "" })
+      }
       for (var r = 0; r < root.runningOrder.length; r++) {
         var runningId = root.runningOrder[r]
-        items.push(root.appItem(runningId, Apps.entryFor(DesktopEntries, runningId), groups[runningId], false))
+        items.push(root.appItem(runningId, Apps.entryFor(DesktopEntries, runningId, root.webIndex), groups[runningId], false))
       }
     }
 
     var minimizedItems = []
-    if (root.showMinimized) {
+    if (root.showMinimized && !root.minimizeToApp) {
       var byAddress = ({})
       var addresses = []
       for (var m = 0; m < minimizedClients.length; m++) {
@@ -263,22 +410,29 @@ Item {
       root.minimizedOrder = DockModel.stableOrder(root.minimizedOrder, addresses)
       for (var n = 0; n < root.minimizedOrder.length; n++) {
         var entryInfo = byAddress[root.minimizedOrder[n]]
-        var appEntry = Apps.entryFor(DesktopEntries, entryInfo.appId)
+        var appEntry = Apps.entryFor(DesktopEntries, entryInfo.appId, root.webIndex)
         var title = String(entryInfo.client.title || "")
+        var appName = Apps.displayName(appEntry, entryInfo.appId)
         minimizedItems.push({
           key: "min:" + entryInfo.client.address,
           kind: "minimized",
           id: entryInfo.appId,
+          desktopId: entryInfo.appId,
           address: entryInfo.client.address,
-          name: title || Apps.displayName(appEntry, entryInfo.appId),
-          icon: Apps.iconSource(Quickshell, appEntry, entryInfo.appId, root.appLibrary)
+          appName: appName,
+          name: title || appName,
+          label: title || appName,
+          icon: Apps.iconSource(Quickshell, appEntry, entryInfo.appId, root.effectiveIconLibrary)
         })
       }
     }
 
     if (root.showTrash || minimizedItems.length > 0) items.push({ key: "separator", kind: "separator", name: "" })
     items = items.concat(minimizedItems)
-    if (root.showTrash) items.push({ key: "trash", kind: "trash", name: I18n.tr(Strings.STRINGS, "trash", root.lang) })
+    if (root.showTrash) {
+      var trashName = I18n.tr(Strings.STRINGS, "trash", root.lang)
+      items.push({ key: "trash", kind: "trash", id: "trash", name: trashName, label: trashName })
+    }
 
     // Quem está saindo guarda os dados até a animação de saída terminar.
     var data = ({})
@@ -413,20 +567,34 @@ Item {
 
   readonly property var layout: {
     root.animRev
-    return DockLayout.compute(root.flow(), root.dims, { x: root.pointerX, zoom: root.zoom })
+    return DockLayout.compute(root.flow(), root.dims, { pos: root.pointerPos, zoom: root.zoom })
   }
 
-  // ---------------------------------------------------------- cursor e ampliação
+  // ---------------------------------------------------------- cursor, ampliação e redimensionamento
   property bool pointerInside: false
   property real pointerX: -1
   property real pointerY: -1
+  property real pointerPos: -1
   property string hoverKey: ""
   // Último item com rótulo: o rótulo esmaece no lugar em vez de pular.
   property string labelKey: ""
+  property bool labelReady: false
   property var pressInfo: null
   property string pressedKey: ""
 
-  readonly property bool zoomWanted: root.magnifyEnabled && root.revealed && root.shown
+  // Redimensionamento ao vivo arrastando qualquer separador do Dock.
+  property bool resizing: false
+  property real resizeStartCross: 0
+  property int resizeStartSize: 54
+
+  readonly property bool hoverIsSeparator: root.hoverKey !== ""
+    && root.itemData[root.hoverKey] !== undefined
+    && root.itemData[root.hoverKey].kind === "separator"
+
+  // Só liga ampliação depois que o slide de entrada progredir (> 75%), para
+  // não dar salto visual ao revelar o Dock oculto.
+  readonly property bool zoomWanted: root.magnifyEnabled && root.revealed && root.reveal > 0.75
+    && root.shown && !root.resizing
     && (root.dragActive ? root.dragMode === "reorder" : root.pointerInside)
   property real zoom: root.zoomWanted ? 1 : 0
   Behavior on zoom { NumberAnimation { duration: Tokens.motion.fast; easing.type: Easing.OutCubic } }
@@ -436,8 +604,22 @@ Item {
     var data = root.labelKey !== "" ? root.itemData[root.labelKey] : null
     return data && data.kind !== "separator" ? String(data.name || "") : ""
   }
-  readonly property bool labelShown: root.hoverKey !== "" && root.labelSlot !== null && root.labelText !== ""
-    && root.revealed && root.pointerInside && !root.menuOpen && !root.dragActive
+  readonly property bool labelShown: root.hoverKey !== "" && !root.hoverIsSeparator && root.labelReady
+    && root.labelSlot !== null && root.labelText !== ""
+    && root.revealed && root.reveal > 0.75 && root.pointerInside && !root.menuOpen
+    && !root.dragActive && !root.resizing
+
+  // Atraso curto (90 ms) na primeira entrada; ao deslizar entre ícones é imediato.
+  Timer {
+    id: labelDelay
+    interval: 90
+    onTriggered: {
+      if (root.pointerInside && root.hoverKey !== "" && !root.hoverIsSeparator
+          && !root.menuOpen && !root.dragActive && !root.resizing) {
+        root.labelReady = true
+      }
+    }
+  }
 
   function pointerEnter() {
     root.pointerInside = true
@@ -445,19 +627,31 @@ Item {
     // O shell chama close() em todo painel ao recarregar plugins; encostar
     // no Dock desfaz esse recolher e o Dock fixo volta a ser fixo.
     root.hideRequested = false
-    if (root.concealMode) root.peek = true
+    if (root.concealMode && !root.peek) revealDwell.restart()
   }
 
   function pointerExit() {
+    revealDwell.stop()
+    labelDelay.stop()
     // Com o menu aberto o Dock fica como estava (ampliado e sem recolher).
     if (root.menuOpen) return
     root.pointerInside = false
     root.hoverKey = ""
+    root.labelReady = false
     if (!root.dragActive) longPress.stop()
-    if (root.concealMode && !root.dragActive) hideTimer.restart()
+    if (root.concealMode && !root.dragActive && !root.resizing) hideTimer.restart()
   }
 
   function pointerMove(x, y) {
+    root.pointerX = x
+    root.pointerY = y
+    if (root.resizing) {
+      var delta = root.dockPosition === "left"
+        ? (x - root.resizeStartCross)
+        : (root.dockPosition === "right" ? (root.resizeStartCross - x) : (root.resizeStartCross - y))
+      root.liveIconSize = Tokens.clamp(Math.round(root.resizeStartSize + delta), 32, 96)
+      return
+    }
     if (root.dragActive) { root.updateDrag(x, y); return }
     var press = root.pressInfo
     if (press && press.button === Qt.LeftButton) {
@@ -468,25 +662,50 @@ Item {
         if (root.draggable(press.key)) { root.beginDrag(press, x, y); return }
       }
     }
-    root.pointerY = y
-    // Com o rótulo à mostra, subir do ícone até ele não troca de ícone nem
-    // mexe na ampliação. Mede no repouso: revelando, o corpo ainda sobe.
-    var restBaseline = root.restBodyY + root.bodyHeight - root.padBottom
-    if (!root.labelShown || y >= restBaseline - root.layout.maxSize - 2) root.pointerX = x
-    var key = DockLayout.keyAt(root.layout, root.pointerX)
+    // Com o rótulo à mostra, avançar do ícone para o rótulo não troca de ícone
+    // nem mexe na ampliação. Mede no repouso: revelando, o corpo ainda desliza.
+    var withinIcons = true
+    if (root.labelShown) {
+      if (root.dockPosition === "bottom") withinIcons = y >= root.restBaseline - root.layout.maxSize - 2
+      else if (root.dockPosition === "left") withinIcons = x <= root.restBaseline + root.layout.maxSize + 2
+      else withinIcons = x >= root.restBaseline - root.layout.maxSize - 2
+    }
+    if (withinIcons) root.pointerPos = root.vertical ? y : x
+    var key = DockLayout.keyAt(root.layout, root.pointerPos)
     if (key !== root.hoverKey) {
       root.hoverKey = key
       var data = key ? root.itemData[key] : null
       if (data && data.kind === "minimized") root.requestThumbs()
+      if (key !== "" && data && data.kind !== "separator") {
+        root.labelKey = key
+        if (!root.labelReady) labelDelay.restart()
+      } else {
+        labelDelay.stop()
+      }
     }
-    if (key !== "") root.labelKey = key
   }
 
   function pointerPress(x, y, button) {
-    var key = DockLayout.keyAt(root.layout, x)
+    var mainCoord = root.vertical ? y : x
+    var key = DockLayout.keyAt(root.layout, mainCoord)
+    var item = key ? root.itemData[key] : null
     if (button === Qt.RightButton) {
       root.pressInfo = null
+      labelDelay.stop()
+      root.labelReady = false
       root.openMenuFor(key)
+      return
+    }
+    if (button === Qt.LeftButton && item && item.kind === "separator") {
+      longPress.stop()
+      labelDelay.stop()
+      root.labelReady = false
+      root.pressInfo = null
+      root.pressedKey = ""
+      root.resizing = true
+      root.resizeStartCross = root.vertical ? x : y
+      root.resizeStartSize = root.maxIconSize
+      root.liveIconSize = root.maxIconSize
       return
     }
     root.pressInfo = { x: x, y: y, button: button, key: key }
@@ -498,13 +717,21 @@ Item {
 
   function pointerRelease(x, y, button) {
     longPress.stop()
+    if (root.resizing) {
+      var finalSize = root.liveIconSize > 0 ? root.liveIconSize : root.maxIconSize
+      root.resizing = false
+      root.liveIconSize = -1
+      settings.set("dock.iconSize", finalSize)
+      if (root.magnifiedSetting < finalSize) settings.set("dock.magnifiedSize", finalSize)
+      return
+    }
     var press = root.pressInfo
     root.pressInfo = null
     root.pressedKey = ""
     if (root.dragActive) { root.endDrag(x, y); return }
     if (!press || press.button !== button || press.key === "") return
     // Soltar fora do item cancela, como num botão.
-    if (DockLayout.keyAt(root.layout, x) !== press.key) return
+    if (DockLayout.keyAt(root.layout, root.vertical ? y : x) !== press.key) return
     if (button === Qt.LeftButton) root.activate(press.key)
     else if (button === Qt.MiddleButton) root.openNewWindow(press.key)
   }
@@ -513,6 +740,10 @@ Item {
     longPress.stop()
     root.pressInfo = null
     root.pressedKey = ""
+    if (root.resizing) {
+      root.resizing = false
+      root.liveIconSize = -1
+    }
     if (root.dragActive) root.cancelDrag()
   }
 
@@ -522,9 +753,11 @@ Item {
     interval: 550
     onTriggered: {
       var press = root.pressInfo
-      if (!press || root.dragActive) return
+      if (!press || root.dragActive || root.resizing) return
       root.pressInfo = null
       root.pressedKey = ""
+      labelDelay.stop()
+      root.labelReady = false
       root.openMenuFor(press.key)
     }
   }
@@ -532,11 +765,21 @@ Item {
   // ---------------------------------------------------------- recolher e revelar
   property bool hideRequested: false
   property bool peek: false
-  readonly property bool concealMode: root.autohide || root.hideRequested
-  readonly property bool revealed: !root.concealMode || root.peek || root.menuOpen || root.dragActive
+  readonly property bool concealMode: root.autohide || root.hideRequested || root.fullscreenActive
+  readonly property bool revealed: !root.concealMode || root.peek || root.menuOpen || root.dragActive || root.resizing
+
+  // Pequeno dwell (110 ms) na borda evita disparo acidental ao encostar de raspão.
+  Timer {
+    id: revealDwell
+    interval: 110
+    onTriggered: {
+      if (root.pointerInside && root.concealMode) root.peek = true
+    }
+  }
 
   function peekFor(ms) {
     if (!root.concealMode) return
+    revealDwell.stop()
     root.peek = true
     peekTimer.interval = ms
     peekTimer.restart()
@@ -549,11 +792,11 @@ Item {
 
   function conceal() {
     if (!root.autohide) root.hideRequested = true
-    if (!root.pointerInside && !root.menuOpen && !root.dragActive) root.peek = false
+    if (!root.pointerInside && !root.menuOpen && !root.dragActive && !root.resizing) root.peek = false
   }
 
   function maybeHide() {
-    if (!root.pointerInside && !root.menuOpen && !root.dragActive) root.peek = false
+    if (!root.pointerInside && !root.menuOpen && !root.dragActive && !root.resizing) root.peek = false
   }
 
   Timer { id: hideTimer; interval: 600; onTriggered: root.maybeHide() }
@@ -572,18 +815,40 @@ Item {
     }
   }
 
-  // ---------------------------------------------------------- gênio
-  // Janela minimizada escorre para o lugar dela no Dock; restaurar faz o
-  // caminho de volta. As posições das janelas ficam guardadas para a volta.
+  // ---------------------------------------------------------- gênio e escala
+  // Janela minimizada vai para o lugar dela no Dock (ou para o ícone do próprio
+  // app quando minimizeToApp está ligado); restaurar faz o caminho de volta.
   property string genieKey: ""
+  property string genieAppKey: ""
   property var minimizedRects: ({})
+  property var minimizedAppKeys: ({})
 
   readonly property rect genieTarget: {
     var slot = root.genieKey ? root.layout.items[root.genieKey] : null
-    if (!slot) slot = root.layout.items["trash"] || null
+    if (!slot && root.minimizeToApp && root.genieAppKey) {
+      slot = root.layout.items[root.genieAppKey] || null
+    }
     var size = slot ? slot.size : root.iconSize
-    var center = slot ? slot.center : root.screenWidth / 2
-    return Qt.rect(center - size / 2, root.toScreenY(root.baselineY - size), size, size)
+    var center = root.mainSpan / 2
+    if (slot) {
+      center = slot.center
+    } else {
+      // Quando min:<addr> ainda não entrou no layout, mira imediatamente antes
+      // da Lixeira (ou no fim da bandeja), nunca em cima do ícone da Lixeira.
+      var trashSlot = root.layout.items["trash"] || null
+      if (trashSlot) {
+        center = Math.max(root.layout.start + root.padEnd + size / 2, trashSlot.slotStart - root.gapSize - size / 2)
+      } else {
+        center = Math.max(root.layout.start + root.padEnd + size / 2, root.layout.end - root.padEnd - size / 2)
+      }
+    }
+    if (root.dockPosition === "left") {
+      return Qt.rect(root.toScreenX(root.baselineCross), root.toScreenY(center - size / 2), size, size)
+    }
+    if (root.dockPosition === "right") {
+      return Qt.rect(root.toScreenX(root.baselineCross - size), root.toScreenY(center - size / 2), size, size)
+    }
+    return Qt.rect(root.toScreenX(center - size / 2), root.toScreenY(root.baselineCross - size), size, size)
   }
 
   function localRect(x, y, w, h) {
@@ -602,13 +867,23 @@ Item {
     var rects = Object.assign({}, root.minimizedRects)
     rects[addr] = rect
     root.minimizedRects = rects
+
+    var client = hypr.byAddress[addr]
+    var appId = client ? root.appKeyForClient(client) : ""
+    if (appId) {
+      var apps = Object.assign({}, root.minimizedAppKeys)
+      apps[addr] = appId
+      root.minimizedAppKeys = apps
+    }
+
     root.peekFor(1800)
-    root.genieKey = "min:" + addr
+    root.genieAppKey = appId ? ("app:" + appId) : ""
+    root.genieKey = root.minimizeToApp && root.genieAppKey ? root.genieAppKey : ("min:" + addr)
     genie.play(hypr.toplevelFor(addr), rect, false)
   }
 
-  // Minimizar pedido por outro lugar (barra de menus, menu do Dock): o próprio
-  // Dock anima e tira a janela de cena.
+  // Minimizar pedido por outro lugar (barra de menus, menu do Dock, botões da
+  // janela): o próprio Dock anima e tira a janela de cena.
   function minimizeAnimated(arg) {
     var addr = root.address(arg || root.focusedAddress())
     var c = hypr.byAddress[addr]
@@ -638,15 +913,20 @@ Item {
     if (!rect && c) rect = root.localRect(c.at[0], c.at[1], c.size[0], c.size[1])
     var top = hypr.toplevelFor(addr)
     if (!rect || !top) { root.restoreWindow(addr); return }
-    root.genieKey = "min:" + addr
+    var appId = (c ? root.appKeyForClient(c) : "") || root.minimizedAppKeys[addr] || ""
+    root.genieAppKey = appId ? ("app:" + appId) : ""
+    root.genieKey = root.minimizeToApp && root.genieAppKey ? root.genieAppKey : ("min:" + addr)
     genie.restoring = addr
     genie.play(top, rect, true)
   }
 
-  // Fechar, minimizar e zoom no alto de cada janela, como no Mac.
+  // Fechar, minimizar, zoom e tela cheia no alto de cada janela, como no Mac.
   WindowControls {
     id: windowControls
     hypr: hypr
+    settings: settings
+    events: events
+    lang: root.lang
     enabled: settings.active && settings.get("windowControls.enabled", true) === true
     dark: root.dark
     onCloseRequested: function(address) {
@@ -656,12 +936,20 @@ Item {
     onZoomRequested: function(address) {
       events.dispatch('hl.dsp.window.fullscreen({ window = "address:' + root.address(address) + '", mode = "maximized" })')
     }
+    onFullscreenRequested: function(address) {
+      events.dispatch('hl.dsp.window.fullscreen({ window = "address:' + root.address(address) + '", mode = "fullscreen" })')
+    }
+    onFocusRequested: function(address) {
+      events.dispatch('hl.dsp.focus({ window = "address:' + root.address(address) + '" })')
+    }
   }
 
   Genie {
     id: genie
     property string restoring: ""
     screen: root.dockScreen
+    position: root.dockPosition
+    effect: root.minimizeEffect
     toRect: root.genieTarget
     onDone: function(reversed) {
       if (reversed && genie.restoring) {
@@ -669,6 +957,7 @@ Item {
         genie.restoring = ""
       }
       root.genieKey = ""
+      root.genieAppKey = ""
     }
   }
 
@@ -686,7 +975,15 @@ Item {
     return !root.testMode || !/uwsm|omarchy-launch|omarchy-webapp|setsid/.test(String(text || ""))
   }
 
+  function openSettings(page) {
+    var payload = JSON.stringify({ page: page || "geral" })
+    var argv = ["omarchy-shell", "shell", "summon", "pomar.settings", payload]
+    if (root.testMode) console.log("POMAR_RUN " + JSON.stringify(argv))
+    Quickshell.execDetached(argv)
+  }
+
   function launchApp(id) {
+    if (DockModel.isSettingsId(id)) { root.openSettings("geral"); return }
     if (!root.testMode) { Apps.launch(Quickshell, id, DesktopEntries); return }
     var entry = DesktopEntries.byId(Apps.stripDesktop(id))
     if (entry && root.testSafe(entry.execString)) root.run(["gtk-launch", "--", Apps.stripDesktop(id) + ".desktop"])
@@ -708,6 +1005,12 @@ Item {
 
   function focusWindow(addr) {
     events.dispatch('hl.dsp.focus({ window = "address:' + root.address(addr) + '" })')
+  }
+
+  function currentWorkspaceId() {
+    var monitor = Hyprland.focusedMonitor
+    var ws = monitor ? monitor.activeWorkspace : null
+    return ws && ws.id > 0 ? ws.id : -1
   }
 
   function currentWorkspace() {
@@ -732,22 +1035,16 @@ Item {
     var item = root.itemData[key]
     if (!item) return
     if (item.kind === "launchpad") { events.send("launchpad", "toggle"); return }
+    if (item.kind === "settings" || DockModel.isSettingsId(item.id)) { root.openSettings("geral"); return }
     if (item.kind === "trash") { root.openTrash(); return }
     if (item.kind === "minimized") { root.restoreAnimated(item.address); return }
     if (item.kind !== "app") return
-    if (item.windows.length > 0) {
-      var focused = root.focusedAddress()
-      var mine = false
-      for (var i = 0; i < item.windows.length; i++) if (item.windows[i].address === focused) mine = true
-      // Fora de foco: a janela mais recente do app. Em foco: a próxima.
-      if (!mine) { root.focusWindow(item.windows[0].address); return }
-      if (item.windows.length > 1) {
-        var stable = item.windows.map(function(w) { return w.address }).sort()
-        root.focusWindow(stable[(stable.indexOf(focused) + 1) % stable.length])
-      }
-      return
-    }
-    if (item.minimized.length > 0) { root.restoreAnimated(item.minimized[0].address); return }
+
+    var mode = root.dockClickMode(item.id)
+    var decision = DockModel.pickClickAction(mode, item.windows, item.minimized, root.focusedAddress(), root.currentWorkspaceId())
+    if (decision.action === "focus") { root.focusWindow(decision.address); return }
+    if (decision.action === "restore") { root.restoreAnimated(decision.address); return }
+    if (decision.action === "new") { root.openNewWindow(key); return }
     root.beginLaunch(key)
     root.launchApp(item.id)
   }
@@ -755,6 +1052,7 @@ Item {
   function openNewWindow(key) {
     var item = root.itemData[key]
     if (!item) return
+    if (item.kind === "settings" || DockModel.isSettingsId(item.id)) { root.openSettings("geral"); return }
     if (item.kind !== "app") { root.activate(key); return }
     var actions = item.entry ? (item.entry.actions || []) : []
     var action = null
@@ -786,15 +1084,16 @@ Item {
   property var launching: ({})
 
   function beginLaunch(key) {
+    if (!root.animateOpening) return
     var item = root.itemData[key]
     var next = ({})
     for (var k in root.launching) next[k] = root.launching[k]
-    next[key] = { until: Date.now() + 6000, base: item ? (item.windows || []).length + (item.minimized || []).length : 0 }
+    next[key] = { until: Date.now() + 5000, base: item ? (item.windows || []).length + (item.minimized || []).length : 0 }
     root.launching = next
     root.checkLaunches()
   }
 
-  // Para de quicar quando aparece janela nova do app ou depois de 6 s.
+  // Para de quicar quando aparece janela nova do app ou depois de 5 s.
   function checkLaunches() {
     var now = Date.now()
     var next = ({})
@@ -804,7 +1103,7 @@ Item {
       var launch = root.launching[key]
       var item = root.itemData[key]
       var count = item ? (item.windows || []).length + (item.minimized || []).length : 0
-      if (now >= launch.until || count > launch.base) { changed = true; continue }
+      if (!root.animateOpening || now >= launch.until || count > launch.base) { changed = true; continue }
       next[key] = launch
       soonest = Math.min(soonest, launch.until - now)
     }
@@ -826,6 +1125,8 @@ Item {
   }
   readonly property string trashDir: root.dataHome + "/Trash"
   property bool trashReady: false
+  property bool trashInitialized: false
+  property int prevTrashCount: 0
   readonly property bool trashFull: trashWatch.item ? trashWatch.item.count > 0 : false
   // Desenho próprio, como o do Mac, igual em qualquer tema de ícones.
   readonly property string trashIcon: Qt.resolvedUrl(root.trashFull ? "assets/trash-full.svg" : "assets/trash-empty.svg")
@@ -836,7 +1137,21 @@ Item {
   Process {
     id: trashSetup
     command: ["mkdir", "-p", root.trashDir + "/files", root.trashDir + "/info"]
-    onExited: root.trashReady = true
+    onExited: {
+      root.trashReady = true
+      trashInitFallback.restart()
+    }
+  }
+
+  Timer {
+    id: trashInitFallback
+    interval: 400
+    onTriggered: {
+      if (!root.trashInitialized && trashWatch.item) {
+        root.prevTrashCount = trashWatch.item.count
+        root.trashInitialized = true
+      }
+    }
   }
 
   LazyLoader {
@@ -848,6 +1163,29 @@ Item {
       showHidden: true
       showDotAndDotDot: false
       sortField: FolderListModel.Unsorted
+      Component.onCompleted: {
+        if (status === FolderListModel.Ready) {
+          root.prevTrashCount = count
+          root.trashInitialized = true
+        }
+      }
+      onStatusChanged: {
+        if (status === FolderListModel.Ready && !root.trashInitialized) {
+          root.prevTrashCount = count
+          root.trashInitialized = true
+        }
+      }
+      onCountChanged: {
+        if (!root.trashInitialized) {
+          if (status === FolderListModel.Ready) {
+            root.prevTrashCount = count
+            root.trashInitialized = true
+          }
+          return
+        }
+        if (count > root.prevTrashCount) sound.playTrashMove()
+        root.prevTrashCount = count
+      }
     }
   }
 
@@ -863,14 +1201,19 @@ Item {
   }
 
   function emptyTrash() {
+    // Som imediato de papel amassado ao confirmar esvaziar quando há itens.
+    if (root.trashFull) sound.playTrashEmpty()
     if (!root.testMode) {
       Quickshell.execDetached(["gio", "trash", "--empty"])
       return
     }
-    // No harness o gio esvaziaria a Lixeira REAL: o XDG_DATA_HOME e o daemon
-    // do GVfs vêm de fora do HOME de teste. Lá só apaga dentro do HOME de
-    // teste, e só se ele for mesmo a pasta temporária do harness.
-    if (root.trashDir.indexOf("/pomar-nested-") < 0) return
+    // Em POMAR_TEST=1 só executa o `gio` stubado e limpa a pasta temporária
+    // dentro do harness isolado (/pomar-nested-), nunca encostando na Lixeira real.
+    if (root.trashDir.indexOf("/pomar-nested-") < 0) {
+      console.log('POMAR_RUN ["gio","trash","--empty"]')
+      return
+    }
+    Quickshell.execDetached(["gio", "trash", "--empty"])
     Quickshell.execDetached(["find", root.trashDir + "/files", root.trashDir + "/info", "-mindepth", "1", "-delete"])
   }
 
@@ -911,17 +1254,25 @@ Item {
     return { type: "item", text: text, enabled: enabled !== false, run: action }
   }
 
+  function checkedRow(text, checked, action) {
+    var r = root.row(text, action, true)
+    r.checked = checked === true
+    return r
+  }
+
   function itemRows(item) {
     var rows = [{ type: "header", text: item.name }]
     var t = function(key) { return I18n.tr(Strings.STRINGS, key, root.lang) }
     if (item.kind === "app") {
-      var windows = (item.windows || []).concat(item.minimized || [])
+      var visibleWins = item.windows || []
+      var minWins = item.minimized || []
+      var windows = visibleWins.concat(minWins)
       var focused = root.focusedAddress()
       if (windows.length) rows.push({ type: "separator" })
       windows.forEach(function(w) {
         var minimized = hypr.isMinimized(w)
         var r = root.row(String(w.title || item.name), function() {
-          if (minimized) root.restoreWindow(w.address)
+          if (minimized) root.restoreAnimated(w.address)
           else root.focusWindow(w.address)
         })
         r.checked = w.address === focused
@@ -929,7 +1280,11 @@ Item {
         rows.push(r)
       })
       rows.push({ type: "separator" })
-      rows.push(root.row(t("newWindow"), function() { root.openNewWindow(item.key) }, !!item.entry))
+      if (!item.running) {
+        rows.push(root.row(t("open"), function() { root.activate(item.key) }, !!item.entry))
+      } else {
+        rows.push(root.row(t("newWindow"), function() { root.openNewWindow(item.key) }, !!item.entry))
+      }
       var actions = item.entry ? (item.entry.actions || []) : []
       for (var i = 0; i < actions.length; i++) {
         if (String(actions[i].id) === "new-window") continue
@@ -941,13 +1296,29 @@ Item {
       rows.push(item.favorite
         ? root.row(t("removeFromDock"), function() { root.removeFromDock(item.id) })
         : root.row(t("keepInDock"), function() { root.keepInDock(item.id) }))
-      rows.push(root.row(t("showAllWindows"), function() { events.send("mission", "expose", item.id) }, (item.windows || []).length > 0))
-      rows.push(root.row(t("quit"), function() { root.quitApp(item) }, item.running === true))
+      if (item.running === true) {
+        rows.push(root.row(t("showAllWindows"), function() { events.send("mission", "expose", item.id) }, visibleWins.length > 0))
+        if (visibleWins.length > 0) {
+          rows.push(root.row(t("minimizeWindow"), function() { root.minimizeAnimated(visibleWins[0].address) }))
+        }
+        if (minWins.length > 0) {
+          rows.push(root.row(t("restoreMinimized"), function() { root.restoreAnimated(minWins[0].address) }))
+        }
+        rows.push({ type: "separator" })
+        rows.push(root.row(t("quit"), function() { root.quitApp(item) }))
+      }
     } else if (item.kind === "launchpad") {
       rows.push({ type: "separator" })
       rows.push(root.row(t("open"), function() { events.send("launchpad", "toggle") }))
       rows.push({ type: "separator" })
       rows.push(root.row(t("removeFromDock"), function() { root.removeFromDock(item.id) }))
+    } else if (item.kind === "settings") {
+      rows.push({ type: "separator" })
+      rows.push(root.row(t("open"), function() { root.openSettings("geral") }))
+      rows.push({ type: "separator" })
+      rows.push(item.favorite
+        ? root.row(t("removeFromDock"), function() { root.removeFromDock(item.id) })
+        : root.row(t("keepInDock"), function() { root.keepInDock(item.id) }))
     } else if (item.kind === "trash") {
       rows.push({ type: "separator" })
       rows.push(root.row(t("open"), function() { root.openTrash() }))
@@ -955,7 +1326,7 @@ Item {
       rows.push(root.row(t("emptyTrash"), function() { root.askEmptyTrash() }, root.trashFull))
     } else if (item.kind === "minimized") {
       rows.push({ type: "separator" })
-      rows.push(root.row(t("restoreWindow"), function() { root.restoreWindow(item.address) }))
+      rows.push(root.row(t("restoreWindow"), function() { root.restoreAnimated(item.address) }))
       rows.push(root.row(t("closeWindow"), function() { root.closeWindow(item.address) }))
     }
     return rows
@@ -966,9 +1337,16 @@ Item {
       root.row(root.autohide ? root.tr("autohideOff") : root.tr("autohideOn"), function() { settings.set("dock.autohide", !root.autohide) }),
       root.row(root.magnifyEnabled ? root.tr("magnifyOff") : root.tr("magnifyOn"), function() { settings.set("dock.magnification", !root.magnifyEnabled) }),
       { type: "separator" },
-      root.row(root.tr("dockSettings"), function() {
-        Quickshell.execDetached(["omarchy-shell", "shell", "summon", "pomar.settings", '{"page":"dock"}'])
-      })
+      { type: "header", text: root.tr("positionOnScreen"), dim: true },
+      root.checkedRow(root.tr("posLeft"), root.dockPosition === "left", function() { settings.set("dock.position", "left") }),
+      root.checkedRow(root.tr("posBottom"), root.dockPosition === "bottom", function() { settings.set("dock.position", "bottom") }),
+      root.checkedRow(root.tr("posRight"), root.dockPosition === "right", function() { settings.set("dock.position", "right") }),
+      { type: "separator" },
+      { type: "header", text: root.tr("minimizeUsing"), dim: true },
+      root.checkedRow(root.tr("effectGenie"), root.minimizeEffect === "genie", function() { settings.set("dock.minimizeEffect", "genie") }),
+      root.checkedRow(root.tr("effectScale"), root.minimizeEffect === "scale", function() { settings.set("dock.minimizeEffect", "scale") }),
+      { type: "separator" },
+      root.row(root.tr("dockSettings"), function() { root.openSettings("dock") })
     ]
   }
 
@@ -980,12 +1358,20 @@ Item {
     root.menuRefreshPending = isItem
     if (isItem) hypr.refreshNow()
     menu.rows = isItem ? root.itemRows(item) : root.dockRows()
-    // Acima do ícone (já ampliado), centrado nele.
-    var screenHeight = root.dockScreen ? root.dockScreen.height : dockWindow.height
-    var windowTop = screenHeight - dockWindow.height
-    var top = slot && isItem ? root.baselineY - slot.size : root.bodyY
-    menu.anchorX = slot ? slot.center : root.pointerX
-    menu.anchorBottom = windowTop + top - 10
+    menu.anchorEdge = root.dockPosition
+    if (root.dockPosition === "left") {
+      var rightEdge = slot && isItem ? root.baselineCross + slot.size : root.bodyCross + root.bodyThickness
+      menu.anchorX = root.toScreenX(rightEdge + 10)
+      menu.anchorY = root.toScreenY(slot ? slot.center : root.pointerY)
+    } else if (root.dockPosition === "right") {
+      var leftEdge = slot && isItem ? root.baselineCross - slot.size : root.bodyCross
+      menu.anchorX = root.toScreenX(leftEdge - 10)
+      menu.anchorY = root.toScreenY(slot ? slot.center : root.pointerY)
+    } else {
+      var top = slot && isItem ? root.baselineCross - slot.size : root.bodyCross
+      menu.anchorX = root.toScreenX(slot ? slot.center : root.pointerX)
+      menu.anchorBottom = root.toScreenY(top - 10)
+    }
     menu.menuShown = true
   }
 
@@ -1007,9 +1393,10 @@ Item {
     id: menuCloseSync
     interval: 140
     onTriggered: {
-      if (!pointerArea.containsMouse && !root.dragActive) {
+      if (!pointerArea.containsMouse && !root.dragActive && !root.resizing) {
         root.pointerInside = false
         root.hoverKey = ""
+        root.labelReady = false
         if (root.concealMode) hideTimer.restart()
       }
     }
@@ -1043,7 +1430,7 @@ Item {
 
   function draggable(key) {
     var item = key ? root.itemData[key] : null
-    return !!item && (item.kind === "app" || item.kind === "launchpad")
+    return !!item && (item.kind === "app" || item.kind === "launchpad" || item.kind === "settings")
   }
 
   function gapAfter(key) {
@@ -1057,16 +1444,25 @@ Item {
     var item = root.itemData[press.key]
     var slot = root.layout.items[press.key]
     if (!item || !slot) return
+    labelDelay.stop()
+    root.labelReady = false
     var origin = root.gapAfter(press.key)
+    var iconCX = root.dockPosition === "left"
+      ? root.baselineCross + slot.size / 2
+      : (root.dockPosition === "right" ? root.baselineCross - slot.size / 2 : slot.center)
+    var iconCY = root.vertical ? slot.center : (root.baselineCross - slot.size / 2)
     root.dragInfo = {
       key: press.key,
-      id: item.id,
+      id: item.desktopId || item.id,
+      favId: item.id,
+      kind: item.kind,
+      name: item.name,
       favorite: item.favorite === true,
       origin: origin,
       size: slot.size,
       icon: item.icon,
-      grabX: slot.center - press.x,
-      grabY: (root.baselineY - slot.size / 2) - press.y
+      grabX: iconCX - press.x,
+      grabY: iconCY - press.y
     }
     // O vão nasce cheio no lugar do ícone: nada pula quando o arrasto começa.
     root.anim.gaps = ({})
@@ -1085,9 +1481,9 @@ Item {
     root.updateDrag(x, y)
   }
 
-  // Onde o vão deve abrir para o cursor em x. Medido no repouso e sem o vão,
-  // para o vão não empurrar a própria medida.
-  function dropTarget(x) {
+  // Onde o vão deve abrir para o cursor em pos (eixo principal). Medido no
+  // repouso e sem o vão, para o vão não empurrar a própria medida.
+  function dropTarget(pos) {
     var info = root.dragInfo
     var rest = []
     var favKeys = []
@@ -1101,16 +1497,16 @@ Item {
       if (data.favorite) favKeys.push(key)
       else if (!afterFav) afterFav = key
     }
-    var layout = DockLayout.compute(rest, root.dims, { x: 0, zoom: 0 })
+    var restLayout = DockLayout.compute(rest, root.dims, { pos: 0, zoom: 0 })
     var tail = afterFav ? "gap:" + afterFav : "gap:@tail"
     if (!info.favorite) {
       // App aberto só vira favorito quando solto sobre a área dos favoritos.
-      var last = favKeys.length ? layout.items[favKeys[favKeys.length - 1]] : null
-      var limit = last ? last.slotLeft + last.slotWidth + (root.iconSize + root.gapSize) / 2 : layout.restLeft + root.padSide
-      if (x > limit) return { gap: info.origin, pin: false }
+      var last = favKeys.length ? restLayout.items[favKeys[favKeys.length - 1]] : null
+      var limit = last ? last.slotStart + last.slotSize + (root.iconSize + root.gapSize) / 2 : restLayout.restStart + root.padEnd
+      if (pos > limit) return { gap: info.origin, pin: false }
     }
     for (var f = 0; f < favKeys.length; f++) {
-      if (x < layout.items[favKeys[f]].restCenter) return { gap: "gap:" + favKeys[f], pin: !info.favorite }
+      if (pos < restLayout.items[favKeys[f]].restCenter) return { gap: "gap:" + favKeys[f], pin: !info.favorite }
     }
     return { gap: tail, pin: !info.favorite }
   }
@@ -1128,17 +1524,20 @@ Item {
     if (!info) return
     root.pointerX = x
     root.pointerY = y
-    ghost.cx = x + info.grabX
+    root.pointerPos = root.vertical ? y : x
+    ghost.cx = root.toScreenX(x + info.grabX)
     ghost.cy = root.toScreenY(y + info.grabY)
-    // Arrastar um favorito bem para cima do Dock e soltar tira ele do Dock.
-    var above = root.restBodyY - y
-    root.dragMode = info.favorite && above > 70 ? "remove" : "reorder"
+    // Arrastar um favorito bem para longe do Dock e soltar tira ele do Dock.
+    var away = root.dockPosition === "left"
+      ? (x - (root.restBodyCross + root.bodyThickness))
+      : (root.dockPosition === "right" ? (root.restBodyCross - x) : (root.restBodyCross - y))
+    root.dragMode = info.favorite && away > 70 ? "remove" : "reorder"
     if (root.dragMode === "remove") {
       root.dragPin = false
       root.moveGap("")
       return
     }
-    var target = root.dropTarget(x)
+    var target = root.dropTarget(root.pointerPos)
     root.dragPin = target.pin
     root.moveGap(target.gap)
   }
@@ -1158,6 +1557,7 @@ Item {
   function endDrag(x, y) {
     var info = root.dragInfo
     if (!info) { root.finishDrag(); return }
+    var favId = info.favId || info.id
     if (root.dragMode === "remove") {
       // Volta ao fluxo já sem lugar: o Dock não reabre o espaço do removido.
       // Se o app estiver aberto, reaparece crescendo entre os abertos.
@@ -1165,15 +1565,15 @@ Item {
       delete root.anim.tweens[info.key]
       ghost.puff()
       root.finishDrag()
-      root.removeFromDock(info.id)
+      root.removeFromDock(favId)
       return
     }
     if (info.favorite || root.dragPin) {
-      var favs = root.favorites.filter(function(f) { return f !== info.id })
+      var favs = root.favorites.filter(function(f) { return f !== favId })
       var anchor = root.itemData[root.gapKey.slice(4)]
       var index = anchor && anchor.favorite ? favs.indexOf(anchor.id) : -1
       if (index < 0) index = favs.length
-      favs.splice(index, 0, info.id)
+      favs.splice(index, 0, favId)
       if (JSON.stringify(favs) !== JSON.stringify(root.favorites)) {
         // Grava e remonta já, antes de fechar o vão: o ícone assenta no lugar
         // novo sem piscar no antigo.
@@ -1196,12 +1596,11 @@ Item {
     root.finishDrag()
     var slot = root.layout.items[info.key]
     if (!slot) { ghost.shown = false; root.settlingKey = ""; return }
-    ghost.flyTo(slot.center, root.toScreenY(root.baselineY - slot.size / 2), slot.size)
-  }
-
-  function toScreenY(windowY) {
-    var screenHeight = root.dockScreen ? root.dockScreen.height : dockWindow.height
-    return screenHeight - dockWindow.height + windowY
+    var tx = root.dockPosition === "left"
+      ? root.toScreenX(root.baselineCross + slot.size / 2)
+      : (root.dockPosition === "right" ? root.toScreenX(root.baselineCross - slot.size / 2) : root.toScreenX(slot.center))
+    var ty = root.vertical ? root.toScreenY(slot.center) : root.toScreenY(root.baselineCross - slot.size / 2)
+    ghost.flyTo(tx, ty, slot.size)
   }
 
   // ---------------------------------------------------------- janela do Dock
@@ -1210,17 +1609,23 @@ Item {
     screen: root.dockScreen
     visible: root.shown
     color: "transparent"
-    anchors { bottom: true; left: true; right: true }
-    implicitHeight: root.windowHeight
-    // Fixo, reserva a altura do corpo: janelas lado a lado param acima dele.
+    anchors {
+      top: root.vertical
+      bottom: root.dockPosition === "bottom" || root.vertical
+      left: root.dockPosition === "left" || !root.vertical
+      right: root.dockPosition === "right" || !root.vertical
+    }
+    implicitWidth: root.vertical ? root.windowThickness : 0
+    implicitHeight: root.vertical ? 0 : root.windowThickness
+    // Fixo, reserva a espessura do corpo: janelas lado a lado param antes dele.
     exclusionMode: ExclusionMode.Normal
-    exclusiveZone: root.autohide ? 0 : root.bodyHeight + root.bottomMargin
+    exclusiveZone: (root.autohide || root.fullscreenActive) ? 0 : root.bodyThickness + root.edgeMargin
     WlrLayershell.namespace: "pomar-dock"
-    WlrLayershell.layer: WlrLayer.Top
+    WlrLayershell.layer: root.fullscreenActive ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
     // Só o corpo (e o rótulo) recebe o mouse; o resto passa para as janelas.
-    // Recolhido, sobra uma faixa de 3 px na borda que revela ao encostar.
+    // Recolhido, sobra uma faixa generosa de 4 px na borda que revela ao encostar.
     mask: Region {
       x: root.hitRect.x
       y: root.hitRect.y
@@ -1237,12 +1642,35 @@ Item {
     Glass {
       id: body
       dark: root.dark
-      radius: Tokens.radius.dock
-      x: root.layout.left
-      y: root.bodyY
-      width: Math.max(0, root.layout.right - root.layout.left)
-      height: root.bodyHeight
+      radius: root.bodyRadius
+      x: root.vertical ? root.bodyCross : root.layout.start
+      y: root.vertical ? root.layout.start : root.bodyCross
+      width: root.vertical ? root.bodyThickness : Math.max(0, root.layout.end - root.layout.start)
+      height: root.vertical ? Math.max(0, root.layout.end - root.layout.start) : root.bodyThickness
       visible: root.slide < 0.999
+
+      // Contorno especular duplo sutil (brilho vítreo macOS nas bordas).
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1.5
+        radius: Math.max(0, body.radius - 1.5)
+        color: "transparent"
+        border.width: 1
+        border.color: root.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.45)
+        antialiasing: true
+      }
+      Rectangle {
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: Math.max(0, body.radius - 1)
+        antialiasing: true
+        gradient: Gradient {
+          orientation: root.vertical ? Gradient.Horizontal : Gradient.Vertical
+          GradientStop { position: 0.0; color: root.dark ? Qt.rgba(1, 1, 1, 0.09) : Qt.rgba(1, 1, 1, 0.30) }
+          GradientStop { position: 0.35; color: Qt.rgba(1, 1, 1, 0.0) }
+          GradientStop { position: 1.0; color: root.dark ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.03) }
+        }
+      }
     }
 
     Item {
@@ -1261,12 +1689,19 @@ Item {
       }
     }
 
+    // Rótulo estilo macOS com ponteiro triangular voltado ao ícone.
     Item {
       id: labelBox
       width: Math.ceil(Math.min(labelTextItem.implicitWidth, root.labelMaxWidth) + 24)
       height: root.labelHeight
-      x: Math.round(Tokens.clamp((root.labelSlot ? root.labelSlot.center : 0) - width / 2, 6, root.screenWidth - width - 6))
-      y: Math.round(root.baselineY - (root.labelSlot ? root.labelSlot.size : root.iconSize) - root.labelGap - height)
+      x: root.dockPosition === "left"
+        ? Math.round(root.baselineCross + (root.labelSlot ? root.labelSlot.size : root.iconSize) + root.labelGap)
+        : (root.dockPosition === "right"
+          ? Math.round(root.baselineCross - (root.labelSlot ? root.labelSlot.size : root.iconSize) - root.labelGap - width)
+          : Math.round(Tokens.clamp((root.labelSlot ? root.labelSlot.center : 0) - width / 2, 6, root.mainSpan - width - 6)))
+      y: root.vertical
+        ? Math.round(Tokens.clamp((root.labelSlot ? root.labelSlot.center : 0) - height / 2, 6, root.mainSpan - height - 6))
+        : Math.round(root.baselineCross - (root.labelSlot ? root.labelSlot.size : root.iconSize) - root.labelGap - height)
       opacity: root.labelShown ? 1 : 0
       visible: opacity > 0.01
       Behavior on opacity { NumberAnimation { duration: Tokens.motion.instant; easing.type: Easing.OutCubic } }
@@ -1278,6 +1713,60 @@ Item {
         fill: Tokens.glassStrong(root.dark)
         shadowBlur: 14
         shadowOffsetY: 4
+      }
+
+      // Ponteiro triangular (10×5 px em "bottom", 5×10 px em "left"/"right").
+      Shape {
+        id: labelArrow
+        preferredRendererType: Shape.CurveRenderer
+        width: root.vertical ? 5 : 10
+        height: root.vertical ? 10 : 5
+        x: root.dockPosition === "left"
+          ? -4
+          : (root.dockPosition === "right"
+            ? labelBox.width - 1
+            : Math.round(Tokens.clamp((root.labelSlot ? root.labelSlot.center : labelBox.x + labelBox.width / 2) - labelBox.x - 5,
+                                      labelBox.height / 2,
+                                      Math.max(labelBox.height / 2, labelBox.width - labelBox.height / 2 - 10))))
+        y: root.vertical
+          ? Math.round(Tokens.clamp((root.labelSlot ? root.labelSlot.center : labelBox.y + labelBox.height / 2) - labelBox.y - 5,
+                                    6, Math.max(6, labelBox.height - 16)))
+          : labelBox.height - 1
+
+        ShapePath {
+          fillColor: Tokens.glassStrong(root.dark)
+          strokeColor: "transparent"
+          strokeWidth: 0
+          startX: root.dockPosition === "left" ? 5 : 0
+          startY: 0
+          PathLine {
+            x: root.dockPosition === "left" ? 0 : (root.dockPosition === "right" ? 5 : 5)
+            y: root.vertical ? 5 : 5
+          }
+          PathLine {
+            x: root.dockPosition === "left" ? 5 : (root.dockPosition === "right" ? 0 : 10)
+            y: root.vertical ? 10 : 0
+          }
+          PathLine {
+            x: root.dockPosition === "left" ? 5 : 0
+            y: 0
+          }
+        }
+        ShapePath {
+          fillColor: "transparent"
+          strokeColor: Tokens.outline(root.dark)
+          strokeWidth: 1
+          startX: root.dockPosition === "left" ? 5 : 0
+          startY: 0
+          PathLine {
+            x: root.dockPosition === "left" ? 0 : (root.dockPosition === "right" ? 5 : 5)
+            y: root.vertical ? 5 : 5
+          }
+          PathLine {
+            x: root.dockPosition === "left" ? 5 : (root.dockPosition === "right" ? 0 : 10)
+            y: root.vertical ? 10 : 0
+          }
+        }
       }
 
       Text {
@@ -1298,6 +1787,9 @@ Item {
       anchors.fill: parent
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      cursorShape: (root.resizing || root.hoverIsSeparator)
+        ? (root.vertical ? Qt.SizeHorCursor : Qt.SizeVerCursor)
+        : Qt.ArrowCursor
       onEntered: root.pointerEnter()
       onExited: root.pointerExit()
       onPositionChanged: function(mouse) { root.pointerMove(mouse.x, mouse.y) }
@@ -1307,19 +1799,39 @@ Item {
     }
   }
 
-  // Área de acerto do Dock (coordenadas da janela). Com o cursor em cima ela
-  // cresce até o topo dos ícones ampliados e encosta no rótulo: subir do
-  // ícone para o rótulo não sai do Dock. Vai sempre até a borda da tela.
+  // Área de acerto do Dock (coordenadas da janela). Recolhido, fica uma faixa
+  // generosa de 4 px na borda. Revelado, cresce até a ponta dos ícones
+  // ampliados e encosta no rótulo; vai sempre até a borda da tela.
   readonly property var hitRect: {
     var l = root.layout
     if (!root.revealed) {
-      return { x: Math.floor(l.restLeft), y: root.windowHeight - 3, w: Math.ceil(l.restRight - l.restLeft), h: 3 }
+      var pad = Math.max(48, root.iconSize)
+      var s0 = Math.max(0, Math.floor(l.restStart - pad))
+      var s1 = Math.min(root.mainSpan, Math.ceil(l.restEnd + pad))
+      var span = Math.max(1, s1 - s0)
+      if (root.dockPosition === "left") return { x: 0, y: s0, w: 4, h: span }
+      if (root.dockPosition === "right") return { x: root.windowThickness - 4, y: s0, w: 4, h: span }
+      return { x: s0, y: root.windowThickness - 4, w: span, h: 4 }
     }
-    var top = root.bodyY
-    if (root.pointerInside || root.dragActive)
-      top = Math.min(top, root.baselineY - l.maxSize - (root.labelShown ? root.labelGap : 0))
+    if (root.dockPosition === "left") {
+      var rEdge = root.bodyCross + root.bodyThickness
+      if (root.pointerInside || root.dragActive || root.resizing)
+        rEdge = Math.max(rEdge, root.baselineCross + l.maxSize + (root.labelShown ? root.labelGap + 6 : 0))
+      rEdge = Math.ceil(Math.min(root.windowThickness, rEdge))
+      return { x: 0, y: Math.floor(l.start), w: Math.max(1, rEdge), h: Math.ceil(l.end - l.start) + 1 }
+    }
+    if (root.dockPosition === "right") {
+      var lEdge = root.bodyCross
+      if (root.pointerInside || root.dragActive || root.resizing)
+        lEdge = Math.min(lEdge, root.baselineCross - l.maxSize - (root.labelShown ? root.labelGap + 6 : 0))
+      lEdge = Math.floor(Math.max(0, lEdge))
+      return { x: lEdge, y: Math.floor(l.start), w: Math.max(1, root.windowThickness - lEdge), h: Math.ceil(l.end - l.start) + 1 }
+    }
+    var top = root.bodyCross
+    if (root.pointerInside || root.dragActive || root.resizing)
+      top = Math.min(top, root.baselineCross - l.maxSize - (root.labelShown ? root.labelGap + 6 : 0))
     top = Math.floor(Math.max(0, top))
-    return { x: Math.floor(l.left), y: top, w: Math.ceil(l.right - l.left) + 1, h: root.windowHeight - top }
+    return { x: Math.floor(l.start), y: top, w: Math.ceil(l.end - l.start) + 1, h: root.windowThickness - top }
   }
 
   // ---------------------------------------------------------- ícone arrastado
@@ -1347,8 +1859,17 @@ Item {
       property real size: root.iconSize
       property real vanish: 0
       readonly property string icon: root.dragInfo ? String(root.dragInfo.icon || "") : lastIcon
+      readonly property string appId: root.dragInfo ? String(root.dragInfo.id || "") : lastAppId
+      readonly property string label: root.dragInfo ? String(root.dragInfo.name || "") : lastLabel
+      readonly property string kind: root.dragInfo ? String(root.dragInfo.kind || "app") : lastKind
       property string lastIcon: ""
+      property string lastAppId: ""
+      property string lastLabel: ""
+      property string lastKind: "app"
       onIconChanged: if (icon) lastIcon = icon
+      onAppIdChanged: if (appId) lastAppId = appId
+      onLabelChanged: if (label) lastLabel = label
+      onKindChanged: if (kind) lastKind = kind
 
       function flyTo(x, y, s) {
         fly.stop()
@@ -1364,17 +1885,18 @@ Item {
         puffAnim.restart()
       }
 
-      Image {
+      AppIconTile {
         width: ghost.size * (1 - 0.6 * ghost.vanish)
         height: width
         x: ghost.cx - width / 2
         y: ghost.cy - height / 2
         source: ghost.icon
-        sourceSize.width: root.textureSize
-        sourceSize.height: root.textureSize
-        fillMode: Image.PreserveAspectFit
-        smooth: true
-        mipmap: true
+        appId: ghost.appId
+        label: ghost.label
+        lang: root.lang
+        textureSize: root.textureSize
+        dark: root.dark
+        normalize: ghost.kind !== "trash"
         opacity: 1 - ghost.vanish
       }
 
@@ -1469,7 +1991,7 @@ Item {
   function maybeSeed() {
     // Só com o Pomarchy ativo: em outro tema o Dock não grava nada.
     if (root.seeding || !settings.loaded || !settings.active || root.favorites.length > 0) return
-    if (settings.get("dock.seeded", false)) return
+    if (root.seeded) return
     if ((DesktopEntries.applications.values || []).length === 0) { seedRetry.restart(); return }
     root.seeding = true
     seedProbe.running = true
@@ -1494,12 +2016,32 @@ Item {
 
   // ---------------------------------------------------------- ligações
   onFavoritesChanged: { root.maybeSeed(); root.scheduleRebuild() }
+  onSeededChanged: root.maybeSeed()
   onShowRunningChanged: root.scheduleRebuild()
   onShowMinimizedChanged: root.scheduleRebuild()
+  onMinimizeToAppChanged: root.scheduleRebuild()
   onShowTrashChanged: root.scheduleRebuild()
   onLangChanged: root.scheduleRebuild()
   onClientSerialChanged: root.scheduleRebuild()
-  onConcealModeChanged: if (root.concealMode && !root.pointerInside) root.peek = false
+  onAnimateOpeningChanged: if (!root.animateOpening) root.launching = ({})
+  onConcealModeChanged: {
+    if (root.concealMode && !root.pointerInside && !root.menuOpen && !root.dragActive && !root.resizing) {
+      revealDwell.stop()
+      root.peek = false
+    }
+  }
+  onDockPositionChanged: {
+    root.pointerInside = false
+    root.hoverKey = ""
+    root.labelKey = ""
+    root.labelReady = false
+    labelDelay.stop()
+    if (root.resizing) {
+      root.resizing = false
+      root.liveIconSize = -1
+    }
+    if (root.concealMode) root.peekFor(1400)
+  }
 
   Connections {
     target: settings
@@ -1517,12 +2059,18 @@ Item {
 
   Connections {
     target: DesktopEntries
-    function onApplicationsChanged() { root.rebuildWebIndex() }
+    function onApplicationsChanged() {
+      root.scanDesktopEntries()
+      root.rebuildWebIndex()
+    }
   }
 
   Connections {
     target: DesktopEntries.applications
-    function onValuesChanged() { root.rebuildWebIndex() }
+    function onValuesChanged() {
+      root.scanDesktopEntries()
+      root.rebuildWebIndex()
+    }
   }
 
   Connections {
@@ -1539,6 +2087,7 @@ Item {
     root.screenName = monitor ? String(monitor.name || "") : ""
     if (settings.active) trashSetup.running = true
     fileManagerProbe.running = true
+    root.scanDesktopEntries()
     root.rebuildWebIndex()
     root.maybeSeed()
     settleTimer.start()
@@ -1548,40 +2097,63 @@ Item {
   // Só existe no harness (POMAR_TEST=1): cliques e arrastos que o harness não
   // simula passam pelas mesmas funções do mouse de verdade.
   function screenOffset() {
-    var screenHeight = root.dockScreen ? root.dockScreen.height : dockWindow.height
-    return screenHeight - dockWindow.height
+    return root.windowOriginY
   }
 
   function slotPoint(index) {
     var key = root.displayKeys[index]
     var slot = key ? root.layout.items[key] : null
     if (!slot) return null
-    return { key: key, x: slot.center, y: root.baselineY - slot.size / 2 }
+    if (root.dockPosition === "left") return { key: key, x: root.baselineCross + slot.size / 2, y: slot.center }
+    if (root.dockPosition === "right") return { key: key, x: root.baselineCross - slot.size / 2, y: slot.center }
+    return { key: key, x: slot.center, y: root.baselineCross - slot.size / 2 }
   }
 
   function testState() {
-    var offset = root.screenOffset()
     var items = []
     for (var i = 0; i < root.displayKeys.length; i++) {
       var key = root.displayKeys[i]
       var data = root.itemData[key] || ({})
       var slot = root.layout.items[key]
+      var sx = null
+      var sy = null
+      if (slot) {
+        if (root.dockPosition === "left") {
+          sx = Math.round(root.toScreenX(root.baselineCross + slot.size / 2))
+          sy = Math.round(root.toScreenY(slot.center))
+        } else if (root.dockPosition === "right") {
+          sx = Math.round(root.toScreenX(root.baselineCross - slot.size / 2))
+          sy = Math.round(root.toScreenY(slot.center))
+        } else {
+          sx = Math.round(root.toScreenX(slot.center))
+          sy = Math.round(root.toScreenY(root.baselineCross - slot.size / 2))
+        }
+      }
       items.push({
         index: i, key: key, kind: data.kind, name: data.name || "", favorite: data.favorite === true,
         running: data.running === true, windows: (data.windows || []).length, minimized: (data.minimized || []).length,
-        x: slot ? Math.round(slot.center) : null, y: slot ? Math.round(offset + root.baselineY - slot.size / 2) : null,
+        x: sx, y: sy,
         size: slot ? Math.round(slot.size * 10) / 10 : null, presence: slot ? Math.round(slot.presence * 100) / 100 : 0
       })
     }
+    var bodyRect = root.vertical
+      ? { x: Math.round(root.toScreenX(root.bodyCross)), y: Math.round(root.toScreenY(root.layout.start)),
+          w: root.bodyThickness, h: Math.round(root.layout.end - root.layout.start) }
+      : { x: Math.round(root.toScreenX(root.layout.start)), y: Math.round(root.toScreenY(root.bodyCross)),
+          w: Math.round(root.layout.end - root.layout.start), h: root.bodyThickness }
     return {
       shown: root.shown, revealed: root.revealed, autohide: root.autohide, peek: root.peek, slide: root.slide,
+      position: root.dockPosition, vertical: root.vertical, minimizeEffect: root.minimizeEffect,
+      minimizeToApp: root.minimizeToApp, showIndicators: root.showIndicators, animateOpening: root.animateOpening,
+      resizing: root.resizing,
       zoom: Math.round(root.zoom * 100) / 100, pointerInside: root.pointerInside, hoverKey: root.hoverKey,
       label: root.labelShown ? root.labelText : "", menuOpen: root.menuOpen,
       menu: menu.menuShown ? menu.rows.map(function(r) { return r.type === "item" ? (r.enabled === false ? "(" + r.text + ")" : r.text) : (r.type === "header" ? "# " + r.text : "--") }) : [],
       dialog: menu.dialog ? menu.dialog.title : "", dragActive: root.dragActive, dragMode: root.dragMode, gapKey: root.gapKey,
       screen: root.screenName, windowHeight: dockWindow.height, exclusiveZone: dockWindow.exclusiveZone,
-      body: { x: Math.round(root.layout.left), y: Math.round(offset + root.bodyY), w: Math.round(root.layout.right - root.layout.left), h: root.bodyHeight },
-      hit: { x: root.hitRect.x, y: offset + root.hitRect.y, w: root.hitRect.w, h: root.hitRect.h },
+      body: bodyRect,
+      hit: { x: Math.round(root.toScreenX(root.hitRect.x)), y: Math.round(root.toScreenY(root.hitRect.y)),
+             w: root.hitRect.w, h: root.hitRect.h },
       iconSize: root.iconSize, trashFull: root.trashFull, favorites: root.favorites, fullscreen: root.fullscreenActive,
       launching: Object.keys(root.launching), focused: root.focusedAddress(), items: items
     }
@@ -1591,9 +2163,17 @@ Item {
     target: "pomar-dock-test"
     enabled: root.testMode
     function windowControls(): string { return JSON.stringify(windowControls.describe()) }
+    function windowControlsState(): string { return JSON.stringify(windowControls.describe()) }
     // O clique de um botão, com a posição que a superfície dele tinha.
     function windowAct(kind: string, address: string, gx: string, gy: string): void {
       windowControls.act(kind, hypr.normalizeAddress(address), Number(gx), Number(gy))
+    }
+
+    // Gancho de teste para sons da Lixeira ("empty" | "move").
+    function triggerTrashSound(kind: string): string {
+      if (kind === "empty") { sound.playTrashEmpty(); return "empty" }
+      if (kind === "move") { sound.playTrashMove(); return "move" }
+      return "unknown"
     }
 
     // Congela o gênio num ponto do caminho, para fotografar.
@@ -1602,6 +2182,7 @@ Item {
       genie.running = true
       genie.progress = value
       return JSON.stringify({ running: genie.running, progress: genie.progress, key: root.genieKey,
+                              effect: genie.effect, position: genie.position,
                               from: [genie.fromRect.x, genie.fromRect.y, genie.fromRect.width, genie.fromRect.height],
                               to: [genie.toRect.x, genie.toRect.y, genie.toRect.width, genie.toRect.height] })
     }
@@ -1635,18 +2216,22 @@ Item {
     // Coordenadas de tela, como as do passo cursor: do harness.
     function press(x: real, y: real): string {
       root.pointerEnter()
-      root.pointerMove(x, y - root.screenOffset())
-      root.pointerPress(x, y - root.screenOffset(), Qt.LeftButton)
-      return root.pressInfo ? root.pressInfo.key : ""
+      if (root.concealMode) { revealDwell.stop(); root.peek = true }
+      var wx = root.fromScreenX(x)
+      var wy = root.fromScreenY(y)
+      root.pointerMove(wx, wy)
+      root.pointerPress(wx, wy, Qt.LeftButton)
+      return root.pressInfo ? root.pressInfo.key : (root.resizing ? "resizing" : "")
     }
 
     function move(x: real, y: real): string {
-      root.pointerMove(x, y - root.screenOffset())
+      root.pointerMove(root.fromScreenX(x), root.fromScreenY(y))
+      if (root.resizing) return "resize " + root.maxIconSize
       return root.dragActive ? root.dragMode + " " + root.gapKey : "hover " + root.hoverKey
     }
 
     function release(x: real, y: real): string {
-      root.pointerRelease(x, y - root.screenOffset(), Qt.LeftButton)
+      root.pointerRelease(root.fromScreenX(x), root.fromScreenY(y), Qt.LeftButton)
       return "ok"
     }
 
@@ -1660,7 +2245,8 @@ Item {
 
     function hover(x: real, y: real): string {
       root.pointerEnter()
-      root.pointerMove(x, y - root.screenOffset())
+      if (root.concealMode) { revealDwell.stop(); root.peek = true }
+      root.pointerMove(root.fromScreenX(x), root.fromScreenY(y))
       return root.hoverKey
     }
 

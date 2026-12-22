@@ -5,10 +5,11 @@ import Quickshell.Wayland
 import "shared"
 import "shared/Tokens.js" as Tokens
 
-// Um item do Dock: app, Launchpad, janela minimizada, Lixeira ou separador.
-// Só desenha. Posição e tamanho vêm do layout calculado no Dock, e o mouse é
-// tratado numa área única lá, que sabe qual item está sob o cursor. Os filhos
-// ficam em coordenadas da janela do Dock.
+// Um item do Dock: app, Launchpad, Ajustes, janela minimizada, Lixeira ou
+// separador. Só desenha. Posição e tamanho vêm do layout calculado no Dock, e
+// o mouse é tratado numa área única lá, que sabe qual item está sob o cursor.
+// Os filhos ficam em coordenadas da janela do Dock e seguem dock.dockPosition
+// ("bottom", "left" ou "right").
 Item {
   id: cell
 
@@ -23,12 +24,15 @@ Item {
   // Entra e sai crescendo a partir do centro do próprio lugar.
   readonly property real size: slot ? slot.size * presence : 0
   readonly property real center: slot ? slot.center : 0
-  readonly property bool concealed: dock.dragKey === key || dock.settlingKey === key || dock.genieKey === key
+  // No minimizeToApp o app não some durante o gênio; só miniaturas somem.
+  readonly property bool concealed: dock.dragKey === key || dock.settlingKey === key
+    || (dock.genieKey === key && kind === "minimized")
   readonly property bool pressed: dock.pressedKey === key && !dock.dragActive
-  readonly property bool bouncing: dock.launching[key] !== undefined
+  readonly property bool bouncing: dock.animateOpening && dock.launching[key] !== undefined
   readonly property string iconSource: kind === "trash" ? dock.trashIcon : String(info.icon || "")
+  readonly property bool sepHighlighted: kind === "separator" && (dock.hoverKey === key || dock.resizing)
 
-  // Altura do pulo ao abrir um app (quicar do Mac).
+  // Altura do pulo ao abrir um app (quicar amortecido com gravidade do Mac).
   property real lift: 0
 
   visible: slot !== null && presence > 0.002
@@ -37,28 +41,60 @@ Item {
 
   SequentialAnimation {
     id: bounce
+    // Salto principal com desaceleração e queda por gravidade.
     NumberAnimation {
       target: cell; property: "lift"; from: 0; to: cell.dock.bounceHeight
-      duration: Tokens.motion.bounce / 2; easing.type: Easing.OutQuad
+      duration: 220; easing.type: Easing.OutQuad
     }
     NumberAnimation {
       target: cell; property: "lift"; to: 0
-      duration: Tokens.motion.bounce / 2; easing.type: Easing.InQuad
+      duration: 220; easing.type: Easing.InQuad
     }
+    // Primeiro rebote amortecido.
+    NumberAnimation {
+      target: cell; property: "lift"; from: 0; to: cell.dock.bounceHeight * 0.42
+      duration: 140; easing.type: Easing.OutQuad
+    }
+    NumberAnimation {
+      target: cell; property: "lift"; to: 0
+      duration: 140; easing.type: Easing.InQuad
+    }
+    // Assentamento sutil antes de repetir.
+    NumberAnimation {
+      target: cell; property: "lift"; from: 0; to: cell.dock.bounceHeight * 0.14
+      duration: 90; easing.type: Easing.OutQuad
+    }
+    NumberAnimation {
+      target: cell; property: "lift"; to: 0
+      duration: 90; easing.type: Easing.InQuad
+    }
+    PauseAnimation { duration: 130 }
     // Sempre termina o pulo no chão; só recomeça se o app ainda não abriu.
-    onFinished: if (cell.bouncing) Qt.callLater(function() { if (cell.bouncing && !bounce.running) bounce.start() })
+    onFinished: {
+      cell.lift = 0
+      if (cell.bouncing) Qt.callLater(function() { if (cell.bouncing && !bounce.running) bounce.start() })
+    }
   }
 
-  // Ícone de app, Launchpad e Lixeira. Apps em quadrado arredondado (como no
-  // Mac); a Lixeira é um desenho e fica como está.
+  // Ícone de app, Launchpad, Ajustes e Lixeira. Apps em squircle normalizado
+  // (como no Mac); a Lixeira é um desenho e fica como está.
   AppIconTile {
     id: image
     visible: cell.kind !== "separator" && cell.kind !== "minimized"
-    x: cell.center - cell.size / 2
-    y: cell.dock.baselineY - cell.size - cell.lift
+    x: cell.dock.dockPosition === "left"
+      ? cell.dock.baselineCross + cell.lift
+      : (cell.dock.dockPosition === "right"
+        ? cell.dock.baselineCross - cell.size - cell.lift
+        : cell.center - cell.size / 2)
+    y: cell.dock.vertical
+      ? cell.center - cell.size / 2
+      : cell.dock.baselineCross - cell.size - cell.lift
     width: cell.size
     height: cell.size
     source: cell.iconSource
+    appId: String(cell.info.desktopId || cell.info.id || "")
+    label: String(cell.info.label || cell.info.name || "")
+    lang: cell.dock.lang
     textureSize: cell.dock.textureSize
     dark: cell.dock.dark
     normalize: cell.kind !== "trash"
@@ -67,25 +103,39 @@ Item {
     pressed: cell.pressed
   }
 
-  // Separador fino antes das minimizadas e da Lixeira.
+  // Separador fino entre favoritos/abertos e antes das minimizadas/Lixeira.
+  // Arrastá-lo redimensiona o Dock ao vivo, como no macOS.
   Rectangle {
     visible: cell.kind === "separator"
-    width: 1
-    height: Math.round(cell.dock.bodyHeight * 0.62)
-    x: Math.round(cell.center)
-    y: Math.round(cell.dock.bodyY + (cell.dock.bodyHeight - height) / 2)
-    color: Tokens.separator(cell.dock.dark)
-    opacity: cell.presence
+    width: cell.dock.vertical ? Math.round(cell.dock.bodyThickness * 0.62) : (cell.sepHighlighted ? 2 : 1)
+    height: cell.dock.vertical ? (cell.sepHighlighted ? 2 : 1) : Math.round(cell.dock.bodyThickness * 0.62)
+    radius: cell.sepHighlighted ? 1 : 0
+    x: cell.dock.vertical
+      ? Math.round(cell.dock.bodyCross + (cell.dock.bodyThickness - width) / 2)
+      : Math.round(cell.center - width / 2)
+    y: cell.dock.vertical
+      ? Math.round(cell.center - height / 2)
+      : Math.round(cell.dock.bodyCross + (cell.dock.bodyThickness - height) / 2)
+    color: cell.sepHighlighted ? Tokens.label(cell.dock.dark) : Tokens.separator(cell.dock.dark)
+    opacity: (cell.sepHighlighted ? 0.52 : 1.0) * cell.presence
+    Behavior on opacity { NumberAnimation { duration: Tokens.motion.instant } }
   }
 
-  // Ponto de app aberto.
+  // Ponto de app aberto, na borda externa do ícone (embaixo em "bottom",
+  // à esquerda em "left", à direita em "right").
   Rectangle {
-    visible: cell.kind === "app" && cell.info.running === true && !cell.concealed
+    visible: cell.dock.showIndicators && cell.kind === "app" && cell.info.running === true && !cell.concealed
     width: cell.dock.dotSize
     height: width
     radius: width / 2
-    x: cell.center - width / 2
-    y: cell.dock.bodyY + cell.dock.bodyHeight - cell.dock.dotInset - height
+    x: cell.dock.dockPosition === "left"
+      ? cell.dock.bodyCross + cell.dock.dotInset
+      : (cell.dock.dockPosition === "right"
+        ? cell.dock.bodyCross + cell.dock.bodyThickness - cell.dock.dotInset - width
+        : cell.center - width / 2)
+    y: cell.dock.vertical
+      ? cell.center - height / 2
+      : cell.dock.bodyCross + cell.dock.bodyThickness - cell.dock.dotInset - height
     color: Tokens.label(cell.dock.dark)
     opacity: 0.72 * cell.presence
   }
@@ -104,17 +154,32 @@ Item {
     Item {
       id: box
       readonly property real side: cell.size
-      x: cell.center - side / 2
-      y: cell.dock.baselineY - side
+      x: cell.dock.dockPosition === "left"
+        ? cell.dock.baselineCross
+        : (cell.dock.dockPosition === "right"
+          ? cell.dock.baselineCross - side
+          : cell.center - side / 2)
+      y: cell.dock.vertical
+        ? cell.center - side / 2
+        : cell.dock.baselineCross - side
       width: side
       height: side
       opacity: cell.concealed ? 0 : Math.min(1, cell.presence * 1.4)
 
-      // Entrada: a janela "cai" no Dock, de cima e maior, e assenta.
+      // Entrada: a janela vem de dentro da tela e assenta no Dock.
       property real entry: 1
       transform: [
-        Scale { origin.x: box.width / 2; origin.y: box.height; xScale: 1 + 0.9 * (1 - box.entry); yScale: 1 + 0.9 * (1 - box.entry) },
-        Translate { y: -70 * (1 - box.entry) }
+        Scale {
+          origin.x: cell.dock.dockPosition === "left" ? 0 : (cell.dock.dockPosition === "right" ? box.width : box.width / 2)
+          origin.y: cell.dock.vertical ? box.height / 2 : box.height
+          xScale: 1 + 0.9 * (1 - box.entry)
+          yScale: 1 + 0.9 * (1 - box.entry)
+        },
+        Translate {
+          x: cell.dock.dockPosition === "left" ? 70 * (1 - box.entry)
+            : (cell.dock.dockPosition === "right" ? -70 * (1 - box.entry) : 0)
+          y: cell.dock.vertical ? 0 : -70 * (1 - box.entry)
+        }
       ]
       NumberAnimation on entry { id: entryAnim; running: false; from: 0; to: 1; duration: Tokens.motion.slow; easing.type: Easing.OutCubic }
       Component.onCompleted: if (cell.dock.settled) entryAnim.start()
@@ -168,6 +233,9 @@ Item {
         x: view.hasContent ? box.side - badge * 0.92 : 0
         y: view.hasContent ? box.side - badge * 0.92 : 0
         source: String(cell.info.icon || "")
+        appId: String(cell.info.desktopId || cell.info.id || "")
+        label: String(cell.info.appName || cell.info.label || cell.info.name || "")
+        lang: cell.dock.lang
         textureSize: cell.dock.textureSize
         dark: cell.dock.dark
       }

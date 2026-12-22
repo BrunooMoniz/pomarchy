@@ -101,18 +101,23 @@ Item {
       root.moved(next)
     }
     onReleased: {
+      var finalVal = root.liveValue
       root.dragging = false
-      root.released(root.liveValue)
+      root.released(finalVal)
+      root.liveValue = root.value
     }
     onCanceled: {
+      var finalVal = root.liveValue
       root.dragging = false
-      root.released(root.liveValue)
+      root.released(finalVal)
+      root.liveValue = root.value
     }
     onWheel: function(wheel) {
       var next = root.snap(root.liveValue + (wheel.angleDelta.y > 0 ? root.stepSize : -root.stepSize))
       root.liveValue = next
       root.moved(next)
       root.released(next)
+      root.liveValue = root.value
     }
   }
 }

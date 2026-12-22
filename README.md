@@ -19,16 +19,21 @@ installs in one step, and one command undoes it.
   desktop. Open it with a three-finger swipe up or down, or `Super+Ctrl+↑`
   and `Super+Ctrl+↓`. The gesture follows your fingers. You can drag windows
   between desktops and close them with the ✕.
-- **Window buttons**: close, minimize and zoom above every tiled window, as on
-  a Mac. A tab group gets one set of buttons.
+- **Window titlebars & buttons**: native C++ titlebars (`hyprbars`) with
+  close, minimize and zoom buttons, centered titles, double-click zoom/minimize
+  and symmetric gaps above every window, as on a Mac (with a QML fallback
+  titlebar and tiling menu when `hyprbars` is unavailable).
 - **Mac menu bar**: the system menu (with the Omarchy menu, keybindings and
   screen capture inside), the active app and its menus, and the Omarchy
   workspaces.
 - **Alt+Tab** app switcher (`Alt` sits where `⌘` is on a Mac keyboard).
 - **Two themes**: *Pomarchy* (light) and *Pomarchy Escuro* (dark), each with
   its own wallpapers.
-- **Settings and a welcome tour**. The desktop speaks English or Portuguese
-  and follows your system language.
+- **System Settings and a welcome tour**: full macOS-style Settings center for
+  Dock, Trackpad, Mouse, Keyboard, Displays, Wallpaper, Battery, Lock Screen,
+  Wi-Fi, Bluetooth, Sound, Notifications, Appearance and Default Apps, plus
+  macOS interface sounds. The desktop speaks English or Portuguese and follows
+  your system language.
 
 Omarchy's own shortcuts stay: `Super+Space`, `Super+K`, `Print` and
 `Alt+Print`. Pick any other Omarchy theme and everything goes back to plain
@@ -162,11 +167,13 @@ also need `gcc` and `wayland-scanner`.
 
 ## Em português
 
-O Pomarchy OS é o Omarchy 4 com jeito de Mac: Dock com o efeito gênio,
-Launchpad, Mission Control com gestos, botões de fechar, minimizar e ampliar nas
-janelas, barra de menus do Mac e Alt+Tab. O melhor do Omarchy continua: os
-atalhos, o menu e a gravação de tela. Com outro tema do Omarchy, tudo volta a
-ser o Omarchy de sempre, inclusive a barra de cima.
+O Pomarchy OS é o Omarchy 4 com jeito de Mac: Dock com ícones uniformes e
+efeito gênio, Launchpad, Mission Control com gestos, barras de título nativas
+com botões de fechar, minimizar e ampliar nas janelas, barra de menus do Mac,
+Alt+Tab, sons de interface e um centro completo de Ajustes do Sistema (Trackpad,
+Mouse, Teclado, Telas, Bateria, Wi-Fi, Bluetooth, Som, Aparência e Apps Padrão).
+O melhor do Omarchy continua: os atalhos, o menu e a gravação de tela. Com outro
+tema do Omarchy, tudo volta a ser o Omarchy de sempre, inclusive a barra de cima.
 
 ```bash
 git clone https://github.com/BrunooMoniz/pomarchy

@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-COPIED = ("hypr", "bin", "hooks", "themes", "applications", "icons", "VERSION", "LICENSE", "README.md",
+COPIED = ("hypr", "bin", "hooks", "themes", "applications", "icons", "sounds", "VERSION", "LICENSE", "README.md",
           "install.sh", "uninstall.sh")
 
 

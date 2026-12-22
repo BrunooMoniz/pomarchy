@@ -10,7 +10,7 @@ Page {
   title: app.t("page.barra")
   intro: app.t("intro.barra")
   glyph: "menubar"
-  tint: Theme.teal
+  tint: Theme.macBlue
 
   Group {
     Item {
@@ -32,8 +32,8 @@ Page {
         Rectangle {
           anchors.fill: parent
           gradient: Gradient {
-            GradientStop { position: 0; color: Tokens.mix(Theme.blue, Theme.purple, 0.3) }
-            GradientStop { position: 1; color: Tokens.mix(Theme.purple, Theme.orange, 0.4) }
+            GradientStop { position: 0; color: Tokens.mix(Theme.macBlue, Theme.macPurple, 0.3) }
+            GradientStop { position: 1; color: Tokens.mix(Theme.macPurple, Theme.macOrange, 0.4) }
           }
         }
 
@@ -120,7 +120,7 @@ Page {
           y: 46
           width: parent.width * 0.42
           height: 110
-          tint: Theme.blue
+          tint: Theme.macBlue
         }
       }
 
@@ -155,7 +155,7 @@ Page {
         : (app.barPending ? app.t("barra.working")
         : (app.barMac ? app.t("barra.macStyleOnHint") : app.t("barra.macStyleHint")))
       glyph: "menubar"
-      glyphColor: Theme.teal
+      glyphColor: Theme.macBlue
       enabled: app.cliAvailable && !app.barPending
       checked: app.barMac
       onToggled: app.toggleBarMac()
@@ -163,11 +163,14 @@ Page {
   }
 
   Group {
+    footer: app.barMac ? "" : app.t("barra.systemMenuDisabledHint")
+
     SwitchRow {
       label: app.t("barra.systemMenu")
       description: app.t("barra.systemMenuHint")
       glyph: "leaf"
-      glyphColor: Theme.green
+      glyphColor: Theme.macGreen
+      enabled: app.barMac
       checked: app.get("menubar.enabled", true) === true
       onToggled: app.set("menubar.enabled", !checked)
     }

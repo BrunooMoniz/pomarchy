@@ -1,36 +1,155 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Lixeira do Dock do Pomar (vazia), no desenho da do Mac: cesto claro com frestas. -->
+<!-- Lixeira do Dock do Pomarchy (vazia): cesto metálico translúcido aramado estilo macOS. -->
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#c3c4ca"/>
-      <stop offset="0.42" stop-color="#f6f6f8"/>
-      <stop offset="1" stop-color="#b4b5bc"/>
-    </linearGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#fdfdfe"/>
-      <stop offset="1" stop-color="#c6c7cd"/>
-    </linearGradient>
-    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#000000" stop-opacity="0.16"/>
+    <!-- Sombra suave na base -->
+    <radialGradient id="floorShadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.34"/>
+      <stop offset="0.65" stop-color="#000000" stop-opacity="0.14"/>
       <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Parede traseira interna do cesto -->
+    <linearGradient id="innerWall" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#767a84" stop-opacity="0.62"/>
+      <stop offset="0.28" stop-color="#aeb2bc" stop-opacity="0.46"/>
+      <stop offset="0.55" stop-color="#cfd3dc" stop-opacity="0.40"/>
+      <stop offset="0.82" stop-color="#8b909c" stop-opacity="0.50"/>
+      <stop offset="1" stop-color="#60646e" stop-opacity="0.66"/>
     </linearGradient>
-    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e4e4e8"/>
+
+    <!-- Abertura superior interna (profundidade) -->
+    <linearGradient id="mouthDepth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4e525c" stop-opacity="0.72"/>
+      <stop offset="0.55" stop-color="#8e929e" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#d7dae2" stop-opacity="0.20"/>
     </linearGradient>
+
+    <!-- Corpo frontal translúcido metálico -->
+    <linearGradient id="frontGlass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8e939f" stop-opacity="0.78"/>
+      <stop offset="0.14" stop-color="#d7dbe3" stop-opacity="0.68"/>
+      <stop offset="0.34" stop-color="#f7f8fb" stop-opacity="0.62"/>
+      <stop offset="0.52" stop-color="#ffffff" stop-opacity="0.54"/>
+      <stop offset="0.76" stop-color="#cfd3dc" stop-opacity="0.64"/>
+      <stop offset="0.92" stop-color="#9ca1ad" stop-opacity="0.74"/>
+      <stop offset="1" stop-color="#7a7f8b" stop-opacity="0.82"/>
+    </linearGradient>
+
+    <!-- Brilho vertical especular translúcido -->
+    <linearGradient id="specBand" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.4" stop-color="#ffffff" stop-opacity="0.44"/>
+      <stop offset="0.62" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Sombra interna logo abaixo do aro superior -->
+    <linearGradient id="underRimShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2c2f36" stop-opacity="0.30"/>
+      <stop offset="0.45" stop-color="#2c2f36" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#2c2f36" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Base metálica polida -->
+    <linearGradient id="baseMetal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8b909c"/>
+      <stop offset="0.32" stop-color="#eef0f4"/>
+      <stop offset="0.55" stop-color="#ffffff"/>
+      <stop offset="0.82" stop-color="#b8bcc6"/>
+      <stop offset="1" stop-color="#7d828e"/>
+    </linearGradient>
+
+    <!-- Aro superior metálico polido -->
+    <linearGradient id="rimMetal" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#9a9faa"/>
+      <stop offset="0.22" stop-color="#f2f3f7"/>
+      <stop offset="0.46" stop-color="#ffffff"/>
+      <stop offset="0.72" stop-color="#d4d7df"/>
+      <stop offset="0.90" stop-color="#969ba6"/>
+      <stop offset="1" stop-color="#7c808b"/>
+    </linearGradient>
+
+    <clipPath id="bodyClip">
+      <path d="M 48 56 L 208 56 L 190 220 A 62 15 0 0 1 66 220 Z"/>
+    </clipPath>
   </defs>
-  <g transform="translate(128 140) scale(1.12) translate(-128 -140)">
-  <path d="M57 66 L199 66 L190 212 Q189 229 172 229 L84 229 Q67 229 66 212 Z" fill="url(#body)" stroke="#86878f" stroke-opacity="0.5" stroke-width="2"/>
-  <g stroke="#96979f" stroke-opacity="0.5" stroke-width="6" stroke-linecap="round">
-    <line x1="81" y1="86" x2="87" y2="210"/>
-    <line x1="104.5" y1="86" x2="107.5" y2="212"/>
-    <line x1="128" y1="86" x2="128" y2="213"/>
-    <line x1="151.5" y1="86" x2="148.5" y2="212"/>
-    <line x1="175" y1="86" x2="169" y2="210"/>
+
+  <!-- Sombra de contato sobre o Dock -->
+  <ellipse cx="128" cy="233" rx="68" ry="12" fill="url(#floorShadow)"/>
+
+  <!-- Parede traseira vista por dentro (acompanha a curva elíptica superior) -->
+  <path d="M 48 56 A 80 17 0 0 1 208 56 L 190 220 A 62 15 0 0 1 66 220 Z" fill="url(#innerWall)"/>
+
+  <!-- Fundo interno da abertura superior -->
+  <ellipse cx="128" cy="56" rx="79" ry="16" fill="url(#mouthDepth)"/>
+
+  <!-- Nervuras traseiras sutis vistas através da malha translúcida -->
+  <g clip-path="url(#bodyClip)" stroke="#5b5f6a" stroke-opacity="0.20" stroke-width="2.2">
+    <line x1="76" y1="54" x2="86" y2="224"/>
+    <line x1="102" y1="50" x2="107" y2="226"/>
+    <line x1="128" y1="48" x2="128" y2="228"/>
+    <line x1="154" y1="50" x2="149" y2="226"/>
+    <line x1="180" y1="54" x2="170" y2="224"/>
   </g>
-  <rect x="59" y="67" width="138" height="20" fill="url(#shade)"/>
-  <rect x="45" y="49" width="166" height="23" rx="11.5" fill="url(#rim)" stroke="#86878f" stroke-opacity="0.55" stroke-width="2"/>
-  <rect x="57" y="54.5" width="142" height="9" rx="4.5" fill="#5f6068" fill-opacity="0.5"/>
+
+  <!-- Fundo elíptico interno (base vista de cima) -->
+  <ellipse cx="128" cy="218" rx="60" ry="12.5" fill="#9ea3af" fill-opacity="0.42" stroke="#ffffff" stroke-opacity="0.38" stroke-width="1.2"/>
+
+  <!-- Parede frontal metálica translúcida -->
+  <path d="M 48 56 A 80 17 0 0 0 208 56 L 190 220 A 62 15 0 0 1 66 220 Z" fill="url(#frontGlass)"/>
+
+  <!-- Malha aramada / frestas verticais metálicas em perspectiva -->
+  <g clip-path="url(#bodyClip)">
+    <!-- Anéis horizontais sutis de reforço da tela -->
+    <path d="M 52 108 A 76 14 0 0 0 204 108" fill="none" stroke="#666a75" stroke-opacity="0.22" stroke-width="2"/>
+    <path d="M 52 110 A 76 14 0 0 0 204 110" fill="none" stroke="#ffffff" stroke-opacity="0.42" stroke-width="1.2"/>
+    <path d="M 58 164 A 70 13 0 0 0 198 164" fill="none" stroke="#666a75" stroke-opacity="0.22" stroke-width="2"/>
+    <path d="M 58 166 A 70 13 0 0 0 198 166" fill="none" stroke="#ffffff" stroke-opacity="0.40" stroke-width="1.2"/>
+
+    <!-- Frestas verticais sombreadas -->
+    <g stroke="#5c606b" stroke-opacity="0.36" stroke-width="3.2" stroke-linecap="round">
+      <line x1="60" y1="68" x2="75" y2="218"/>
+      <line x1="76" y1="71" x2="88" y2="221"/>
+      <line x1="93" y1="73" x2="101" y2="224"/>
+      <line x1="110" y1="74" x2="114" y2="225"/>
+      <line x1="128" y1="74" x2="128" y2="226"/>
+      <line x1="146" y1="74" x2="142" y2="225"/>
+      <line x1="163" y1="73" x2="155" y2="224"/>
+      <line x1="180" y1="71" x2="168" y2="221"/>
+      <line x1="196" y1="68" x2="181" y2="218"/>
+    </g>
+
+    <!-- Brilho especular ao lado de cada haste vertical -->
+    <g stroke="#ffffff" stroke-opacity="0.58" stroke-width="1.6" stroke-linecap="round">
+      <line x1="62.2" y1="68" x2="77.2" y2="218"/>
+      <line x1="78.2" y1="71" x2="90.2" y2="221"/>
+      <line x1="95.2" y1="73" x2="103.2" y2="224"/>
+      <line x1="112.2" y1="74" x2="116.2" y2="225"/>
+      <line x1="130.2" y1="74" x2="130.2" y2="226"/>
+      <line x1="148.2" y1="74" x2="144.2" y2="225"/>
+      <line x1="165.2" y1="73" x2="157.2" y2="224"/>
+      <line x1="182.2" y1="71" x2="170.2" y2="221"/>
+      <line x1="198.2" y1="68" x2="183.2" y2="218"/>
+    </g>
+
+    <!-- Faixa de reflexo suave -->
+    <polygon points="78,60 120,60 118,232 88,232" fill="url(#specBand)"/>
+    <!-- Sombra projetada pelo aro superior -->
+    <rect x="44" y="64" width="168" height="24" fill="url(#underRimShade)"/>
   </g>
+
+  <!-- Anel metálico polido na base -->
+  <path d="M 66 218 A 62 15 0 0 0 190 218 L 189 224 A 61 15 0 0 1 67 224 Z" fill="url(#baseMetal)" stroke="#626671" stroke-opacity="0.45" stroke-width="1.4"/>
+
+  <!-- Contorno lateral nítido (funciona em tema claro e escuro) -->
+  <path d="M 48 56 L 66 220 A 62 15 0 0 0 190 220 L 208 56" fill="none" stroke="#5c606b" stroke-opacity="0.52" stroke-width="2"/>
+
+  <!-- Borda superior elíptica polida em 3D -->
+  <ellipse cx="128" cy="56" rx="81" ry="17.5" fill="none" stroke="#5d616c" stroke-opacity="0.58" stroke-width="12"/>
+  <ellipse cx="128" cy="56" rx="81" ry="17.5" fill="none" stroke="url(#rimMetal)" stroke-width="9"/>
+  <!-- Destaque especular branco na borda frontal do aro -->
+  <path d="M 52 59 A 79 16.5 0 0 0 204 59" fill="none" stroke="#ffffff" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Destaque traseiro fino no topo do aro -->
+  <path d="M 58 50 A 77 15.5 0 0 1 198 50" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round"/>
 </svg>

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import qs.Commons
@@ -6,11 +7,11 @@ import "shared"
 import "shared/Tokens.js" as Tokens
 
 // Menu suspenso no estilo do macOS: vidro, itens de 13 px, destaque azul com
-// texto branco, atalho alinhado à direita, submenus que abrem no hover e uma
-// confirmação embutida para o que não tem volta (reiniciar, desligar).
+// texto branco, coluna dedicada de checkmark, atalho alinhado à direita,
+// navegação completa por teclado, submenus e confirmação embutida.
 //
-// items: [{ label, shortcut?, action?, enabled?, separator?, submenu?: [...],
-//           confirm?: { title, button } }]
+// items: [{ label, shortcut?, action?, enabled?, checked?, separator?,
+//           submenu?: [...], confirm?: { title, button, cancel } }]
 PopupWindow {
   id: menu
 
@@ -20,18 +21,68 @@ PopupWindow {
   property bool isSubmenu: false
   property var confirming: null
   property int hoveredIndex: -1
+  property int selectedIndex: -1
+
   signal done()
+  signal stepBar(int delta)
+
+  readonly property var anchorWindow: anchorItem && anchorItem.QsWindow ? anchorItem.QsWindow.window : null
+  readonly property bool hasChecks: {
+    var list = menu.items || []
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].checked !== undefined) return true
+    }
+    return false
+  }
+  readonly property int checkColWidth: menu.hasChecks ? 16 : 0
+
+  function selectable(index) {
+    if (!menu.items || index < 0 || index >= menu.items.length) return false
+    var item = menu.items[index]
+    return !!item && item.separator !== true && item.enabled !== false
+  }
+
+  function step(delta) {
+    var count = menu.items ? menu.items.length : 0
+    if (count === 0) return
+    var idx = menu.selectedIndex
+    for (var n = 0; n < count; n++) {
+      idx = idx < 0 ? (delta > 0 ? 0 : count - 1) : (idx + delta + count) % count
+      if (menu.selectable(idx)) {
+        menu.selectedIndex = idx
+        menu.hoveredIndex = idx
+        return
+      }
+    }
+  }
+
+  function openSubmenuFor(index, focusFirst) {
+    if (!menu.selectable(index)) return false
+    var item = menu.items[index]
+    if (!item || !item.submenu) return false
+    var targetRow = itemRepeater.itemAt(index)
+    if (!targetRow) return false
+    submenu.items = item.submenu
+    submenu.parentIndex = index
+    submenu.anchorItem = targetRow
+    submenu.openMenu(focusFirst === true)
+    return true
+  }
 
   function openMenu() {
     menu.confirming = null
     menu.hoveredIndex = -1
+    menu.selectedIndex = -1
     menu.visible = true
+    Qt.callLater(function() { keyFocus.forceActiveFocus() })
   }
 
   function closeMenu() {
-    if (submenu.visible) submenu.visible = false
+    if (submenu.visible) submenu.closeMenu()
     menu.visible = false
     menu.confirming = null
+    menu.hoveredIndex = -1
+    menu.selectedIndex = -1
   }
 
   function run(item) {
@@ -43,6 +94,64 @@ PopupWindow {
     if (typeof item.action === "function") item.action()
   }
 
+  function handleKey(event) {
+    if (menu.confirming) {
+      if (event.key === Qt.Key_Escape) {
+        menu.confirming = null
+        event.accepted = true
+      } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        menu.run(menu.confirming)
+        event.accepted = true
+      }
+      return
+    }
+    if (submenu.visible) {
+      if (event.key === Qt.Key_Down) {
+        submenu.step(1)
+        event.accepted = true
+      } else if (event.key === Qt.Key_Up) {
+        submenu.step(-1)
+        event.accepted = true
+      } else if (event.key === Qt.Key_Left) {
+        submenu.closeMenu()
+        Qt.callLater(function() { keyFocus.forceActiveFocus() })
+        event.accepted = true
+      } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        submenu.activateCurrent()
+        event.accepted = true
+      } else if (event.key === Qt.Key_Escape) {
+        menu.closeMenu()
+        menu.done()
+        event.accepted = true
+      }
+      return
+    }
+    if (event.key === Qt.Key_Down) {
+      menu.step(1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_Up) {
+      menu.step(-1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_Right) {
+      if (!menu.openSubmenuFor(menu.selectedIndex, true)) menu.stepBar(1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_Left) {
+      menu.stepBar(-1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+      if (menu.selectable(menu.selectedIndex)) {
+        var current = menu.items[menu.selectedIndex]
+        if (current.submenu) menu.openSubmenuFor(menu.selectedIndex, true)
+        else menu.run(current)
+      }
+      event.accepted = true
+    } else if (event.key === Qt.Key_Escape) {
+      menu.closeMenu()
+      menu.done()
+      event.accepted = true
+    }
+  }
+
   anchor.item: anchorItem
   anchor.edges: isSubmenu ? Edges.Right | Edges.Top : Edges.Bottom | Edges.Left
   anchor.gravity: Edges.Bottom | Edges.Right
@@ -52,8 +161,15 @@ PopupWindow {
   color: "transparent"
   visible: false
 
+  // Inclui a janela da barra para permitir troca instantânea de menu no hover
+  // (menu tracking do macOS) enquanto cliques fora fecham o menu.
   HyprlandFocusGrab {
-    windows: menu.isSubmenu ? [] : [menu, submenu]
+    windows: {
+      if (menu.isSubmenu) return []
+      var list = [menu, submenu]
+      if (menu.anchorWindow) list.push(menu.anchorWindow)
+      return list
+    }
     active: menu.visible && !menu.isSubmenu
     onCleared: { menu.closeMenu(); menu.done() }
   }
@@ -67,6 +183,13 @@ PopupWindow {
     shadowOffsetY: 8
   }
 
+  FocusScope {
+    id: keyFocus
+    anchors.fill: parent
+    focus: menu.visible
+    Keys.onPressed: function(event) { menu.handleKey(event) }
+  }
+
   Column {
     id: column
     visible: !menu.confirming
@@ -75,16 +198,18 @@ PopupWindow {
     width: menu.width - 12
 
     Repeater {
+      id: itemRepeater
       model: menu.items
       delegate: Item {
         id: row
         required property var modelData
         required property int index
         readonly property bool isSeparator: modelData.separator === true
-        readonly property bool enabled: modelData.enabled !== false
-        readonly property bool highlighted: enabled && !isSeparator && (area.containsMouse || (submenu.visible && submenu.parentIndex === index))
+        readonly property bool itemEnabled: modelData.enabled !== false
+        readonly property bool highlighted: itemEnabled && !isSeparator
+          && (menu.selectedIndex === index || (submenu.visible && submenu.parentIndex === index))
         width: column.width
-        implicitWidth: label.implicitWidth + shortcut.implicitWidth + 64
+        implicitWidth: (menu.hasChecks ? 26 : 12) + label.implicitWidth + shortcut.implicitWidth + 48
         height: isSeparator ? 11 : 22
 
         Rectangle {
@@ -103,14 +228,40 @@ PopupWindow {
           visible: row.highlighted
         }
 
+        // Coluna dedicada de 16 px para checkmarks quando o menu possui itens checked.
+        Item {
+          visible: !row.isSeparator && menu.hasChecks
+          x: 8
+          width: 16
+          height: parent.height
+
+          Shape {
+            visible: row.modelData.checked === true
+            anchors.centerIn: parent
+            width: 10
+            height: 10
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+              strokeColor: row.highlighted ? "white" : (row.itemEnabled ? Tokens.label(menu.dark) : Tokens.secondaryLabel(menu.dark))
+              strokeWidth: 1.7
+              fillColor: "transparent"
+              capStyle: ShapePath.RoundCap
+              joinStyle: ShapePath.RoundJoin
+              startX: 1; startY: 5.5
+              PathLine { x: 4; y: 8.5 }
+              PathLine { x: 9; y: 1.5 }
+            }
+          }
+        }
+
         Text {
           id: label
           visible: !row.isSeparator
           anchors.verticalCenter: parent.verticalCenter
-          x: 12
+          x: menu.hasChecks ? 26 : 12
           text: row.modelData.label || ""
           textFormat: Text.PlainText
-          color: row.highlighted ? "white" : (row.enabled ? Tokens.label(menu.dark) : Tokens.secondaryLabel(menu.dark))
+          color: row.highlighted ? "white" : (row.itemEnabled ? Tokens.label(menu.dark) : Tokens.secondaryLabel(menu.dark))
           font.pixelSize: 13
           font.family: Style.fontFamily
         }
@@ -122,6 +273,7 @@ PopupWindow {
           anchors.right: parent.right
           anchors.rightMargin: 12
           text: row.modelData.submenu ? "›" : (row.modelData.shortcut || "")
+          textFormat: Text.PlainText
           color: row.highlighted ? Qt.rgba(1, 1, 1, 0.85) : Tokens.secondaryLabel(menu.dark)
           font.pixelSize: row.modelData.submenu ? 16 : 13
           font.family: Style.fontFamily
@@ -134,16 +286,21 @@ PopupWindow {
           enabled: !row.isSeparator
           onEntered: {
             menu.hoveredIndex = row.index
-            if (row.modelData.submenu && row.enabled) {
-              submenu.items = row.modelData.submenu
-              submenu.parentIndex = row.index
-              submenu.anchorItem = row
-              submenu.openMenu()
+            menu.selectedIndex = row.itemEnabled ? row.index : -1
+            if (row.modelData.submenu && row.itemEnabled) {
+              menu.openSubmenuFor(row.index, false)
             } else if (submenu.visible) {
-              submenu.visible = false
+              submenu.closeMenu()
             }
           }
-          onClicked: menu.run(row.modelData)
+          onExited: {
+            if (menu.selectedIndex === row.index && !(submenu.visible && submenu.parentIndex === row.index))
+              menu.selectedIndex = -1
+          }
+          onClicked: {
+            if (row.modelData.submenu && row.itemEnabled) menu.openSubmenuFor(row.index, true)
+            else menu.run(row.modelData)
+          }
         }
       }
     }
@@ -213,6 +370,7 @@ PopupWindow {
   MacMenuSub {
     id: submenu
     dark: menu.dark
+    onClosed: Qt.callLater(function() { keyFocus.forceActiveFocus() })
     onDone: { menu.closeMenu(); menu.done() }
   }
 }

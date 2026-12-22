@@ -26,14 +26,29 @@ M.DEFAULTS = {
   language = "auto",
   dock = {
     enabled = true, position = "bottom", iconSize = 54, magnification = true,
-    magnifiedSize = 82, autohide = false, showRunning = true, showMinimized = true,
-    showTrash = true, seeded = false, favorites = {},
+    magnifiedSize = 82, autohide = false, minimizeEffect = "genie",
+    minimizeToApp = false, animateOpening = true, showIndicators = true,
+    showRunning = true, showMinimized = true, showTrash = true,
+    trashSound = true, seeded = false, favorites = {},
   },
   launchpad = { enabled = true, hidden = {} },
   mission = { enabled = true },
   switcher = { enabled = true },
   menubar = { enabled = true },
-  windowControls = { enabled = true },
+  windowControls = { enabled = true, showTitle = true, doubleClick = "zoom" },
+  sounds = { enabled = true, trash = true, alert = "tink", volume = 80 },
+  trackpad = {
+    customized = false, naturalScroll = true, tapToClick = true, scrollFactor = 0.6,
+    sensitivity = 0.4, clickfinger = true, disableWhileTyping = true, drag3fg = false,
+    accelProfile = "adaptive", devices = {},
+  },
+  mouse = {
+    customized = false, sensitivity = 0.0, accelProfile = "adaptive",
+    naturalScroll = false, leftHanded = false, scrollFactor = 1.0, followMouse = true,
+  },
+  keyboard = {
+    customized = false, layout = "", variant = "", repeatRate = 40, repeatDelay = 250, numlock = false,
+  },
   gestures = { enabled = true, spacesFingers = 3, missionFingers = 3, launchpadPinch = true },
   keys = { cmdTab = true, missionControl = true, launchpad = true, minimize = true, dockToggle = true },
   welcome = { seen = false },
@@ -224,11 +239,25 @@ local function unset_omarchy_gestures(axis, count)
 end
 
 function M.apply_input(settings)
+  local tp = type(settings.trackpad) == "table" and settings.trackpad or {}
+  local natural_scroll = tp.naturalScroll ~= false
+  local tap_to_click = tp.tapToClick ~= false
+  local scroll_factor = tonumber(tp.scrollFactor)
+  if not scroll_factor or scroll_factor < 0.1 or scroll_factor > 3.0 then
+    scroll_factor = 0.6
+  end
+
   hl.config({
     input = {
-      -- Rolagem "natural" e um pouco mais rápida que a do Omarchy (0.4), perto
-      -- da sensação do trackpad do Mac. O que a pessoa puser em hypr/input.lua vence.
-      touchpad = { natural_scroll = true, clickfinger_behavior = true, disable_while_typing = true, scroll_factor = 0.6 },
+      -- Rolagem "natural" e parâmetros do trackpad vindos dos ajustes do Pomarchy.
+      -- O que a pessoa puser em hypr/input.lua vence.
+      touchpad = {
+        natural_scroll = natural_scroll,
+        tap_to_click = tap_to_click,
+        clickfinger_behavior = true,
+        disable_while_typing = true,
+        scroll_factor = scroll_factor,
+      },
     },
     gestures = {
       workspace_swipe_distance = 360,
@@ -385,6 +414,38 @@ end
 -- corners-sharp.lua (rounding = 0).
 local unpack_list = table.unpack or unpack
 
+M.TITLEBARS_PLUGIN = "/usr/lib/omarchy-hyprland-titlebars/titlebars.so"
+
+local function file_exists(path)
+  local f = io.open(path, "r")
+  if f then f:close(); return true end
+  return false
+end
+
+local function add_mac_buttons(add_fn)
+  if type(add_fn) ~= "function" then return false end
+  local win = [[window = "address:%WINDOW%"]]
+  local mac_buttons = {
+    {
+      bg_color = "rgb(ff5f57)", fg_color = "rgb(4d0000)", size = 12,
+      icon = "×", shape = "close",
+      action = "hyprctl dispatch 'hl.dsp.window.close({ " .. win .. " })'",
+    },
+    {
+      bg_color = "rgb(febc2e)", fg_color = "rgb(995700)", size = 12,
+      icon = "−", shape = "minimize",
+      action = "hyprctl dispatch 'hl.dsp.event(\"pomar>>dock:minimize:%WINDOW%\")'",
+    },
+    {
+      bg_color = "rgb(28c840)", fg_color = "rgb(006500)", size = 12,
+      icon = "+", shape = "maximize",
+      action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. win .. " })'",
+    },
+  }
+  for _, spec in ipairs(mac_buttons) do add_fn(spec) end
+  return true
+end
+
 local function install_hyprbars_button_hook()
   if not (hl.plugin and hl.plugin.hyprbars and type(hl.plugin.hyprbars.add_button) == "function") then
     return false
@@ -393,31 +454,12 @@ local function install_hyprbars_button_hook()
     _G._pomar_raw_add_button = hl.plugin.hyprbars.add_button
   end
   local raw_add = _G._pomar_raw_add_button
-  local replaced = false
   local wrapper = function(button)
     if type(button) == "table" and (button.shape == "close" or button.shape == "tile"
         or button.shape == "maximize" or button.shape == "minimize") then
-      if button.shape == "close" and not replaced then
-        replaced = true
-        local win = [[window = "address:%WINDOW%"]]
-        local mac_buttons = {
-          {
-            bg_color = "rgb(ff5f57)", fg_color = "rgb(4d0000)", size = 12,
-            icon = "×", shape = "close",
-            action = "hyprctl dispatch 'hl.dsp.window.close({ " .. win .. " })'",
-          },
-          {
-            bg_color = "rgb(febc2e)", fg_color = "rgb(995700)", size = 12,
-            icon = "−", shape = "minimize",
-            action = "hyprctl dispatch 'hl.dsp.event(\"pomar>>dock:minimize:%WINDOW%\")'",
-          },
-          {
-            bg_color = "rgb(28c840)", fg_color = "rgb(006500)", size = 12,
-            icon = "+", shape = "maximize",
-            action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. win .. " })'",
-          },
-        }
-        for _, spec in ipairs(mac_buttons) do raw_add(spec) end
+      if button.shape == "close" and not _G._pomar_buttons_added then
+        _G._pomar_buttons_added = true
+        add_mac_buttons(raw_add)
       end
       return
     end
@@ -432,6 +474,7 @@ end
 
 function M.hook_mac_titlebars()
   if not hl.plugin then return end
+  _G._pomar_buttons_added = false
   install_hyprbars_button_hook()
   if type(hl.plugin.load) == "function" then
     if hl.plugin.load ~= _G._pomar_wrapped_plugin_load then
@@ -460,10 +503,83 @@ function M.unhook_mac_titlebars()
     pcall(function() hl.plugin.hyprbars.add_button = _G._pomar_raw_add_button end)
   end
   _G._pomar_wrapped_add_button = nil
+  _G._pomar_buttons_added = false
+end
+
+local function clamp_num(val, low, high, fallback)
+  local n = tonumber(val)
+  if not n or n ~= n then return fallback end
+  if n < low then return low end
+  if n > high then return high end
+  return n
+end
+
+function M.apply_input_overrides(settings)
+  local tp = type(settings.trackpad) == "table" and settings.trackpad or {}
+  local ms = type(settings.mouse) == "table" and settings.mouse or {}
+  local kb = type(settings.keyboard) == "table" and settings.keyboard or {}
+  if not (tp.customized or ms.customized or kb.customized) then return end
+
+  local input_cfg = {}
+  if ms.customized then
+    input_cfg.sensitivity = clamp_num(ms.sensitivity, -1.0, 1.0, 0.0)
+    input_cfg.accel_profile = (ms.accelProfile == "flat" or ms.accelProfile == "adaptive") and ms.accelProfile or "adaptive"
+    input_cfg.natural_scroll = ms.naturalScroll == true
+    input_cfg.left_handed = ms.leftHanded == true
+    input_cfg.scroll_factor = clamp_num(ms.scrollFactor, 0.1, 4.0, 1.0)
+    input_cfg.follow_mouse = ms.followMouse == false and 2 or 1
+  end
+  if kb.customized then
+    if type(kb.layout) == "string" and kb.layout ~= "" then input_cfg.kb_layout = kb.layout end
+    if type(kb.variant) == "string" then input_cfg.kb_variant = kb.variant end
+    input_cfg.repeat_rate = math.floor(clamp_num(kb.repeatRate, 10, 100, 40))
+    input_cfg.repeat_delay = math.floor(clamp_num(kb.repeatDelay, 100, 1000, 250))
+    input_cfg.numlock_by_default = kb.numlock == true
+  end
+  if tp.customized then
+    input_cfg.touchpad = {
+      natural_scroll = tp.naturalScroll ~= false,
+      tap_to_click = tp.tapToClick ~= false,
+      clickfinger_behavior = tp.clickfinger ~= false,
+      disable_while_typing = tp.disableWhileTyping ~= false,
+      scroll_factor = clamp_num(tp.scrollFactor, 0.1, 3.0, 0.6),
+      drag_3fg = tp.drag3fg == true and 1 or 0,
+    }
+    if not ms.customized then
+      input_cfg.sensitivity = clamp_num(tp.sensitivity, -1.0, 1.0, 0.4)
+      input_cfg.accel_profile = (tp.accelProfile == "flat" or tp.accelProfile == "adaptive") and tp.accelProfile or "adaptive"
+    end
+  end
+  pcall(hl.config, { input = input_cfg })
+
+  -- Reaplica por dispositivo (vencendo zz-local-touchpads.lua) para todos os
+  -- touchpads salvos pela tela de Ajustes.
+  if tp.customized and type(hl.device) == "function" and type(tp.devices) == "table" then
+    local accel = (tp.accelProfile == "flat" or tp.accelProfile == "adaptive") and tp.accelProfile or "adaptive"
+    for _, dev_name in ipairs(tp.devices) do
+      if type(dev_name) == "string" and dev_name ~= "" then
+        pcall(hl.device, {
+          name = dev_name,
+          natural_scroll = tp.naturalScroll ~= false,
+          tap_to_click = tp.tapToClick ~= false,
+          clickfinger_behavior = tp.clickfinger ~= false,
+          disable_while_typing = tp.disableWhileTyping ~= false,
+          scroll_factor = clamp_num(tp.scrollFactor, 0.1, 3.0, 0.6),
+          sensitivity = clamp_num(tp.sensitivity, -1.0, 1.0, 0.4),
+          accel_profile = accel,
+        })
+      end
+    end
+  end
 end
 
 function M.polish_after_toggles(theme, settings)
-  if settings.windowControls.enabled then
+  M.apply_input_overrides(settings)
+  local native_bars = settings.windowControls.enabled and hl.plugin and hl.plugin.hyprbars
+  -- Só abre o vão extra de 28 px no topo quando o plugin nativo hyprbars não
+  -- estiver disponível (fallback de WindowControls.qml). Com hyprbars nativo,
+  -- a barra faz parte da janela e os vãos ficam 100% simétricos nos 4 lados.
+  if settings.windowControls.enabled and not native_bars then
     M.ensure_title_gap()
   end
   if not hl.get_config then return end
@@ -490,21 +606,32 @@ function M.polish_after_toggles(theme, settings)
     })
   end
 
-  -- Janelas flutuantes (SUPER+T ou mesa flutuante): barra de título estilo Mac
-  -- com semáforo circular à esquerda e título centralizado.
-  if settings.windowControls.enabled and hl.plugin and hl.plugin.hyprbars then
+  -- Barra de título nativa estilo macOS em TODOS os aplicativos (tiled e
+  -- flutuantes) via workspace_tag = "", integrada ao rounding e borda única.
+  if native_bars then
+    local wc = type(settings.windowControls) == "table" and settings.windowControls or {}
     local dark = is_dark_theme(theme)
     local has_app_icon = hl.get_config("plugin.hyprbars.bar_app_icon") ~= nil
+    local has_workspace_tag = hl.get_config("plugin.hyprbars.workspace_tag") ~= nil
+    local win = [[window = "address:%WINDOW%"]]
+    local dbl = wc.doubleClick or "zoom"
+    local on_double_click = ""
+    if dbl == "zoom" then
+      on_double_click = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\", " .. win .. " })'"
+    elseif dbl == "minimize" then
+      on_double_click = "hyprctl dispatch 'hl.dsp.event(\"pomar>>dock:minimize:%WINDOW%\")'"
+    end
     local opts = {
+      enabled = true,
       bar_height = M.TITLE_GAP,
       bar_color = dark and "rgb(28282a)" or "rgb(ececef)",
       bar_color_inactive = dark and "rgb(1c1c1e)" or "rgb(f6f6f8)",
       col = { text = dark and "rgb(f5f5f7)" or "rgb(1d1d1f)" },
-      bar_text_font = "sans-serif",
-      bar_text_size = 13,
+      bar_text_font = "Adwaita Sans",
+      bar_text_size = 12,
       bar_text_weight = "semibold",
       bar_text_align = "center",
-      bar_title_enabled = true,
+      bar_title_enabled = wc.showTitle ~= false,
       bar_buttons_alignment = "left",
       bar_part_of_window = true,
       bar_precedence_over_border = true,
@@ -514,10 +641,17 @@ function M.polish_after_toggles(theme, settings)
       button_border_size = 1,
       button_border_color = dark and "rgba(ffffff24)" or "rgba(0000001f)",
       icon_on_hover = true,
-      inactive_button_color = dark and "rgb(48484a)" or "rgb(d1d1d6)",
+      inactive_button_color = dark and "rgb(4b4b50)" or "rgb(d4d4d8)",
+      on_double_click = on_double_click,
     }
     if has_app_icon then opts.bar_app_icon = false end
+    if has_workspace_tag then opts.workspace_tag = "" end
     pcall(hl.config, { plugin = { hyprbars = opts } })
+  elseif not settings.windowControls.enabled and hl.plugin and hl.plugin.hyprbars then
+    local has_workspace_tag = hl.get_config("plugin.hyprbars.workspace_tag") ~= nil
+    if has_workspace_tag then
+      pcall(hl.config, { plugin = { hyprbars = { workspace_tag = "omarchy-titlebar" } } })
+    end
   end
 end
 
@@ -544,6 +678,10 @@ function M.run()
   else
     _G._pomar_gestures = {}
     M.unhook_mac_titlebars()
+    if hl.plugin and hl.plugin.hyprbars and hl.get_config
+        and hl.get_config("plugin.hyprbars.workspace_tag") ~= nil then
+      pcall(hl.config, { plugin = { hyprbars = { workspace_tag = "omarchy-titlebar" } } })
+    end
     if hl.timer then
       -- Depois de a config terminar de carregar, não no meio dela.
       hl.timer(M.release_minimized, { timeout = 250, type = "oneshot" })

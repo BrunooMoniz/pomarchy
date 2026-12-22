@@ -1,49 +1,88 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- Ícone do Pomar (omarchy-pomar): Mission Control, janelas espalhadas e as mesas no alto. -->
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- omarchy-pomar -->
+<!-- Ícone do Mission Control do Pomarchy: squircle macOS azul com mesas no alto e janelas em Exposé. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="fundo" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#6d8dff"/>
-      <stop offset="1" stop-color="#2640b8"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0" stop-color="#6caaff"/>
+      <stop offset="0.48" stop-color="#3568eb"/>
+      <stop offset="1" stop-color="#1e3ba8"/>
     </linearGradient>
-    <linearGradient id="brilho" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
-      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="janela" x1="0" y1="0" x2="0" y2="1">
+    <radialGradient id="topGlow" cx="0.5" cy="0.12" r="0.65">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="winBody" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e6ebf7"/>
+      <stop offset="1" stop-color="#e8eef9"/>
+    </linearGradient>
+    <linearGradient id="winHeader" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f7f9fd"/>
+      <stop offset="1" stop-color="#dde4f2"/>
     </linearGradient>
   </defs>
-  <g>
-    <rect x="6" y="6" width="116" height="116" rx="27" fill="url(#fundo)"/>
-    <rect x="6" y="6" width="116" height="116" rx="27" fill="url(#brilho)"/>
-    <rect x="6.5" y="6.5" width="115" height="115" rx="26.5" fill="none" stroke="#ffffff" stroke-opacity="0.16"/>
+
+  <!-- Squircle contínuo macOS (n=4.6) -->
+  <path d="M 128.00 12.00 C 189.02 12.00 211.77 12.22 227.77 28.23 C 243.78 44.23 244.00 66.98 244.00 128.00 C 244.00 189.02 243.78 211.77 227.77 227.77 C 211.77 243.78 189.02 244.00 128.00 244.00 C 66.98 244.00 44.23 243.78 28.23 227.77 C 12.22 211.77 12.00 189.02 12.00 128.00 C 12.00 66.98 12.22 44.23 28.23 28.23 C 44.23 12.22 66.98 12.00 128.00 12.00 Z" fill="url(#bg)"/>
+  <path d="M 128.00 12.00 C 189.02 12.00 211.77 12.22 227.77 28.23 C 243.78 44.23 244.00 66.98 244.00 128.00 C 244.00 189.02 243.78 211.77 227.77 227.77 C 211.77 243.78 189.02 244.00 128.00 244.00 C 66.98 244.00 44.23 243.78 28.23 227.77 C 12.22 211.77 12.00 189.02 12.00 128.00 C 12.00 66.98 12.22 44.23 28.23 28.23 C 44.23 12.22 66.98 12.00 128.00 12.00 Z" fill="url(#topGlow)"/>
+  <path d="M 128.00 13.00 C 188.49 13.00 211.04 13.22 226.91 29.09 C 242.78 44.96 243.00 67.51 243.00 128.00 C 243.00 188.49 242.78 211.04 226.91 226.91 C 211.04 242.78 188.49 243.00 128.00 243.00 C 67.51 243.00 44.96 242.78 29.09 226.91 C 13.22 211.04 13.00 188.49 13.00 128.00 C 13.00 67.51 13.22 44.96 29.09 29.09 C 44.96 13.22 67.51 13.00 128.00 13.00 Z" fill="none" stroke="#ffffff" stroke-opacity="0.32" stroke-width="2"/>
+
+  <!-- Faixa superior de Spaces (3 mesas, central selecionada) -->
+  <rect x="44" y="30" width="168" height="34" rx="11" fill="#0d1e5c" fill-opacity="0.26"/>
+  <rect x="54" y="37" width="42" height="20" rx="6" fill="#ffffff" fill-opacity="0.34"/>
+  <rect x="107" y="36" width="42" height="22" rx="6" fill="#ffffff" fill-opacity="0.96" stroke="#a6d0ff" stroke-width="1.8"/>
+  <rect x="160" y="37" width="42" height="20" rx="6" fill="#ffffff" fill-opacity="0.34"/>
+
+  <!-- Sombras das 4 janelas -->
+  <g fill="#0c1a54" fill-opacity="0.30">
+    <rect x="34" y="83" width="88" height="64" rx="10"/>
+    <rect x="134" y="79" width="88" height="72" rx="10"/>
+    <rect x="42" y="162" width="80" height="58" rx="10"/>
+    <rect x="132" y="166" width="86" height="54" rx="10"/>
   </g>
-  <!-- mesas no alto, a do meio é a atual -->
-  <rect x="31" y="17" width="20" height="12" rx="3.5" fill="#ffffff" fill-opacity="0.34"/>
-  <rect x="54" y="17" width="20" height="12" rx="3.5" fill="#ffffff" fill-opacity="0.92"/>
-  <rect x="77" y="17" width="20" height="12" rx="3.5" fill="#ffffff" fill-opacity="0.34"/>
+
+  <!-- Janela 1 (superior esquerda) -->
   <g>
-    <!-- janela de cima, à esquerda -->
-    <rect x="16" y="38" width="46" height="34" rx="5" fill="url(#janela)"/>
-    <path d="M21,38 h36 a5,5 0 0 1 5,5 v3 h-46 v-3 a5,5 0 0 1 5,-5 z" fill="#f2564a"/>
-    <rect x="21" y="52" width="26" height="3.2" rx="1.6" fill="#c3cce2"/>
-    <rect x="21" y="59" width="34" height="3.2" rx="1.6" fill="#d6ddec"/>
-    <!-- janela de cima, à direita -->
-    <rect x="68" y="36" width="44" height="38" rx="5" fill="url(#janela)"/>
-    <path d="M73,36 h34 a5,5 0 0 1 5,5 v3 h-44 v-3 a5,5 0 0 1 5,-5 z" fill="#4cc15e"/>
-    <rect x="73" y="50" width="16" height="16" rx="3" fill="#cfe9d3"/>
-    <rect x="93" y="51" width="14" height="3.2" rx="1.6" fill="#c3cce2"/>
-    <rect x="93" y="58" width="10" height="3.2" rx="1.6" fill="#d6ddec"/>
-    <!-- janela de baixo, à esquerda -->
-    <rect x="20" y="80" width="40" height="30" rx="5" fill="url(#janela)"/>
-    <path d="M25,80 h30 a5,5 0 0 1 5,5 v3 h-40 v-3 a5,5 0 0 1 5,-5 z" fill="#f7a531"/>
-    <rect x="25" y="94" width="22" height="3.2" rx="1.6" fill="#c3cce2"/>
-    <rect x="25" y="101" width="28" height="3.2" rx="1.6" fill="#d6ddec"/>
-    <!-- janela de baixo, à direita -->
-    <rect x="66" y="82" width="44" height="28" rx="5" fill="url(#janela)"/>
-    <path d="M71,82 h34 a5,5 0 0 1 5,5 v3 h-44 v-3 a5,5 0 0 1 5,-5 z" fill="#8a63ee"/>
-    <rect x="71" y="96" width="30" height="3.2" rx="1.6" fill="#c3cce2"/>
-    <rect x="71" y="103" width="20" height="3.2" rx="1.6" fill="#d6ddec"/>
+    <rect x="34" y="78" width="88" height="64" rx="10" fill="url(#winBody)"/>
+    <path d="M 44 78 H 112 A 10 10 0 0 1 122 88 V 93 H 34 V 88 A 10 10 0 0 1 44 78 Z" fill="url(#winHeader)"/>
+    <circle cx="44" cy="85.5" r="2.8" fill="#ff5f57"/>
+    <circle cx="53" cy="85.5" r="2.8" fill="#febc2e"/>
+    <circle cx="62" cy="85.5" r="2.8" fill="#28c840"/>
+    <rect x="44" y="104" width="52" height="6.5" rx="3.2" fill="#9fb5e0"/>
+    <rect x="44" y="117" width="66" height="6.5" rx="3.2" fill="#cad7f0"/>
+  </g>
+
+  <!-- Janela 2 (superior direita) -->
+  <g>
+    <rect x="134" y="74" width="88" height="72" rx="10" fill="url(#winBody)"/>
+    <path d="M 144 74 H 212 A 10 10 0 0 1 222 84 V 89 H 134 V 84 A 10 10 0 0 1 144 74 Z" fill="url(#winHeader)"/>
+    <circle cx="144" cy="81.5" r="2.8" fill="#ff5f57"/>
+    <circle cx="153" cy="81.5" r="2.8" fill="#febc2e"/>
+    <circle cx="162" cy="81.5" r="2.8" fill="#28c840"/>
+    <rect x="144" y="100" width="30" height="32" rx="6" fill="#77b5ff"/>
+    <rect x="182" y="102" width="30" height="6.5" rx="3.2" fill="#9fb5e0"/>
+    <rect x="182" y="115" width="22" height="6.5" rx="3.2" fill="#cad7f0"/>
+  </g>
+
+  <!-- Janela 3 (inferior esquerda) -->
+  <g>
+    <rect x="42" y="157" width="80" height="58" rx="10" fill="url(#winBody)"/>
+    <path d="M 52 157 H 112 A 10 10 0 0 1 122 167 V 172 H 42 V 167 A 10 10 0 0 1 52 157 Z" fill="url(#winHeader)"/>
+    <circle cx="52" cy="164.5" r="2.6" fill="#ff5f57"/>
+    <circle cx="60.5" cy="164.5" r="2.6" fill="#febc2e"/>
+    <circle cx="69" cy="164.5" r="2.6" fill="#28c840"/>
+    <rect x="52" y="182" width="44" height="6" rx="3" fill="#9fb5e0"/>
+    <rect x="52" y="194" width="56" height="6" rx="3" fill="#cad7f0"/>
+  </g>
+
+  <!-- Janela 4 (inferior direita) -->
+  <g>
+    <rect x="132" y="161" width="86" height="54" rx="10" fill="url(#winBody)"/>
+    <path d="M 142 161 H 208 A 10 10 0 0 1 218 171 V 176 H 132 V 171 A 10 10 0 0 1 142 161 Z" fill="url(#winHeader)"/>
+    <circle cx="142" cy="168.5" r="2.6" fill="#ff5f57"/>
+    <circle cx="150.5" cy="168.5" r="2.6" fill="#febc2e"/>
+    <circle cx="159" cy="168.5" r="2.6" fill="#28c840"/>
+    <rect x="142" y="185" width="56" height="6" rx="3" fill="#9fb5e0"/>
+    <rect x="142" y="197" width="38" height="6" rx="3" fill="#cad7f0"/>
   </g>
 </svg>

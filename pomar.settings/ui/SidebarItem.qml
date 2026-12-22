@@ -1,20 +1,20 @@
 import QtQuick
 import "../shared/Tokens.js" as Tokens
 
-// Item da barra lateral: quadradinho colorido + nome. O escolhido ganha o
-// fundo no destaque do tema, como nos Ajustes do Sistema.
+// Item da barra lateral: squircle colorido estilo macOS + título. O item ativo
+// ganha destaque do sistema com texto branco/contrastado.
 Item {
   id: item
 
   property string label: ""
   property string glyph: ""
-  property color tint: Theme.gray
+  property color tint: Theme.macGraphite
   property bool selected: false
 
   signal clicked()
 
   width: parent ? parent.width : 0
-  height: 32
+  height: 30
 
   Rectangle {
     anchors.fill: parent
@@ -28,9 +28,9 @@ Item {
 
   IconTile {
     id: tile
-    x: 18
+    x: 17
     anchors.verticalCenter: parent.verticalCenter
-    size: 22
+    size: 21
     color: item.tint
     glyph: item.glyph
   }
@@ -39,9 +39,10 @@ Item {
     anchors.left: tile.right
     anchors.leftMargin: 9
     anchors.right: parent.right
-    anchors.rightMargin: 18
+    anchors.rightMargin: 16
     anchors.verticalCenter: parent.verticalCenter
     text: item.label
+    font.pixelSize: Theme.body
     elide: Text.ElideRight
     color: item.selected ? Theme.accentText : Theme.label
     font.weight: item.selected ? Font.Medium : Font.Normal

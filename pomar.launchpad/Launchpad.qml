@@ -418,10 +418,30 @@ Item {
 
   onAvailableChanged: if (!root.available) root.close()
 
+  IconIndex {
+    id: iconIndex
+  }
+
+  // Envolve shell.appLibrary (quando existir) + IconIndex próprio para resolver
+  // ícones XDG mesmo quando shell.appLibrary === null e recarregar o catálogo
+  // assim que o scan do IconIndex terminar ou o tema mudar.
+  QtObject {
+    id: iconLibrary
+    readonly property int themeRevision: ((root.shell && root.shell.appLibrary && root.shell.appLibrary.themeRevision !== undefined)
+      ? root.shell.appLibrary.themeRevision : 0) + iconIndex.revision
+    function iconSource(candidates) {
+      if (root.shell && root.shell.appLibrary && typeof root.shell.appLibrary.iconSource === "function") {
+        let hit = root.shell.appLibrary.iconSource(candidates)
+        if (hit) return hit
+      }
+      return iconIndex.iconSource(candidates)
+    }
+  }
+
   Catalog {
     id: catalog
     omarchyPath: root.omarchyPath
-    appLibrary: root.shell ? root.shell.appLibrary : null
+    appLibrary: iconLibrary
     hiddenIds: settings.get("launchpad.hidden", [])
   }
 

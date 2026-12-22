@@ -1,6 +1,6 @@
 import QtQuick
 
-// Mission Control: a ilustração do gesto, ligar/desligar e as formas de
+// Mission Control: ilustração animada do gesto, ligar/desligar e as formas de
 // abrir (atalho, gesto, janelas só do app em uso).
 Page {
   id: page
@@ -8,7 +8,7 @@ Page {
   title: app.t("page.mission")
   intro: app.t("intro.mission")
   glyph: "mission"
-  tint: Theme.purple
+  tint: Theme.macPurple
 
   readonly property int fingers: app.get("gestures.missionFingers", 3)
   readonly property bool gestures: app.get("gestures.enabled", true) === true
@@ -36,7 +36,7 @@ Page {
       label: app.t("mission.enable")
       description: app.t("mission.enableHint")
       glyph: "mission"
-      glyphColor: Theme.purple
+      glyphColor: Theme.macPurple
       checked: page.enabledMission
       onToggled: app.set("mission.enabled", !checked)
     }
@@ -76,7 +76,9 @@ Page {
 
     FormRow {
       label: app.t("mission.appWindows")
-      description: app.t("mission.appWindowsHint", app.fingersText(page.fingers))
+      description: page.gestures
+        ? app.t("mission.appWindowsHint", app.fingersText(page.fingers))
+        : app.t("mission.appWindowsShortcutOnly")
 
       KeyCombo {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined

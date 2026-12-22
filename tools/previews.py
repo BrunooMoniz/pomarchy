@@ -30,12 +30,12 @@ ENGLISH = {"LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8", "LANGUAGE": "en"}
 # Só o que vem com o Omarchy (e os atalhos do Pomarchy): o Launchpad e o Dock
 # das fotos não podem mostrar os apps da máquina de quem gera as imagens.
 STOCK_SYSTEM_APPS = {
-    "chromium", "org.gnome.Nautilus", "org.gnome.Evince", "libreoffice-writer", "libreoffice-calc",
+    "chromium", "folio", "org.gnome.Evince", "libreoffice-writer", "libreoffice-calc",
     "libreoffice-impress", "obsidian", "localsend", "btop", "com.obsproject.Studio", "org.gnome.DiskUtility",
     "aether", "omacalc", "omacut", "omawrite", "org.kde.kdenlive", "com.github.PintaProject.Pinta",
     "com.github.xournalpp.xournalpp",
 }
-DOCK = ["org.gnome.Nautilus", "pomar:launchpad", "chromium", "WhatsApp", "HEY", "Google Photos", "obsidian", "foot"]
+DOCK = ["folio", "pomar:launchpad", "chromium", "WhatsApp", "HEY", "Google Photos", "obsidian", "foot"]
 
 BASHRC = r"""
 PS1='\[\e[1;34m\]~/projects\[\e[0m\] \[\e[32m\]❯\[\e[0m\] '
@@ -83,13 +83,16 @@ def prepare(session):
 
 def desktop(session):
     """Editor à esquerda, Arquivos e terminal à direita; o editor com foco."""
-    session.spawn(["foot", "--title", "install.md", "-e", "nvim", "+set nonumber", "+set laststatus=0",
-                   str(session.home / "Projects" / "install.md")], **ENGLISH)
-    time.sleep(1.4)
-    session.spawn(["nautilus", str(session.home)], **ENGLISH)
-    time.sleep(1.6)
-    session.spawn(["foot", "--title", "Terminal", "-e", "bash", "-c", PALETTE], **ENGLISH)
-    time.sleep(1.4)
+    def launch_and_wait(args, label):
+        before = len(session.clients())
+        session.spawn(args, **ENGLISH)
+        session.wait_for(lambda: len(session.clients()) > before, timeout=12.0, message=f"janela do {label}")
+        time.sleep(0.6)
+
+    launch_and_wait(["foot", "--title", "install.md", "-e", "nvim", "+set nonumber", "+set laststatus=0",
+                     str(session.home / "Projects" / "install.md")], "editor")
+    launch_and_wait(["folio", str(session.home)], "folio")
+    launch_and_wait(["foot", "--title", "Terminal", "-e", "bash", "-c", PALETTE], "terminal")
     editor = next(c for c in session.clients() if c["title"] == "install.md")
     session.dispatch(f'hl.dsp.focus({{ window = "address:{editor["address"]}" }})')
     time.sleep(1.8)  # sem mexer o mouse: o cursor some (cursor.inactive_timeout)
@@ -148,7 +151,7 @@ def export(shots):
     SITE.mkdir(parents=True, exist_ok=True)
     magick(shots["desktop-light"], "-resize", "1800x1012!", "-strip", REPO / "themes/pomarchy/preview.png")
     magick(shots["desktop-dark"], "-resize", "1800x1012!", "-strip", REPO / "themes/pomarchy-escuro/preview.png")
-    shutil.copy(shots["desktop-light"], REPO / "preview.png")
+    magick(shots["desktop-light"], "-strip", REPO / "preview.png")
     for name, source in (("desktop", "desktop-light"), ("dark", "desktop-dark"), ("launchpad", "launchpad"),
                          ("mission-control", "mission-control"), ("settings", "settings")):
         magick(shots[source], "-strip", "-resize", "1600x900", "-quality", "82", SHOTS / f"{name}.webp")

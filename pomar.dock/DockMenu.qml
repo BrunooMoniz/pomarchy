@@ -17,7 +17,10 @@ PanelWindow {
 
   // Linhas: { type: "header" | "item" | "separator", text, enabled, checked, dim }
   property var rows: []
+  // "bottom" | "left" | "right": direção de abertura para dentro da tela.
+  property string anchorEdge: "bottom"
   property real anchorX: 0
+  property real anchorY: 0
   property real anchorBottom: 0
   property int current: -1
   property bool menuShown: false
@@ -127,7 +130,7 @@ PanelWindow {
         required property var modelData
         text: modelData.type === "separator" ? "" : String(modelData.text || "")
         font.family: win.dock.fontFamily
-        font.pixelSize: 13
+        font.pixelSize: modelData.type === "header" && modelData.dim === true ? 11 : 13
         font.weight: modelData.type === "header" ? Font.DemiBold : Font.Normal
       }
     }
@@ -139,8 +142,14 @@ PanelWindow {
     visible: win.menuShown && win.dialog === null
     width: Math.round(Tokens.clamp(measure.width + 2 * (win.inset + win.textInset) + win.checkWidth + 8, 190, 360))
     height: column.height + 2 * win.inset
-    x: Math.round(Tokens.clamp(win.anchorX - width / 2, 8, Math.max(8, win.width - width - 8)))
-    y: Math.round(Math.max(8, win.anchorBottom - height))
+    x: win.anchorEdge === "left"
+      ? Math.round(Tokens.clamp(win.anchorX, 8, Math.max(8, win.width - width - 8)))
+      : (win.anchorEdge === "right"
+        ? Math.round(Tokens.clamp(win.anchorX - width, 8, Math.max(8, win.width - width - 8)))
+        : Math.round(Tokens.clamp(win.anchorX - width / 2, 8, Math.max(8, win.width - width - 8))))
+    y: win.anchorEdge === "bottom"
+      ? Math.round(Tokens.clamp(win.anchorBottom - height, 8, Math.max(8, win.height - height - 8)))
+      : Math.round(Tokens.clamp(win.anchorY - height / 2, 8, Math.max(8, win.height - height - 8)))
 
     Glass {
       anchors.fill: parent
@@ -174,7 +183,7 @@ PanelWindow {
           readonly property bool highlighted: win.current === index && enabledRow
 
           width: column.width
-          height: isSeparator ? 11 : win.rowHeight
+          height: isSeparator ? 11 : (isHeader && modelData.dim === true ? 20 : win.rowHeight)
 
           Rectangle {
             anchors.fill: parent
@@ -222,10 +231,10 @@ PanelWindow {
             elide: Text.ElideRight
             maximumLineCount: 1
             font.family: win.dock.fontFamily
-            font.pixelSize: 13
+            font.pixelSize: row.isHeader && row.modelData.dim === true ? 11 : 13
             font.weight: row.isHeader ? Font.DemiBold : Font.Normal
             color: row.highlighted ? Color.menu.selectedText
-              : (row.isHeader ? Tokens.label(win.dark)
+              : (row.isHeader ? (row.modelData.dim === true ? Tokens.secondaryLabel(win.dark) : Tokens.label(win.dark))
               : (!row.enabledRow || row.modelData.dim === true ? Tokens.secondaryLabel(win.dark) : Tokens.label(win.dark)))
           }
 

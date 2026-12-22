@@ -73,11 +73,16 @@ SENSITIVE = (".local/share/Trash/files", ".local/share/Trash/info", ".local/shar
 # Comandos que viram dublês dentro da sessão de teste.
 STUBBED = ("uwsm-app", "uwsm", "gtk-launch", "gio", "xdg-open", "xdg-settings", "systemctl", "systemd-run",
            "loginctl", "reboot", "poweroff", "shutdown", "hyprshutdown", "pomar", "omarchy", "trash-put",
-           "trash-empty", "gtk-update-icon-cache", "update-desktop-database", "nautilus-trash")
+           "trash-empty", "gtk-update-icon-cache", "update-desktop-database", "nautilus-trash",
+           "pw-play", "paplay", "canberra-gtk-play", "nmcli", "bluetoothctl", "wpctl", "pactl",
+           "brightnessctl", "powerprofilesctl", "hyprsunset", "notify-send", "wl-copy", "timedatectl")
 STUBBED_PREFIXES = ("omarchy-launch", "omarchy-theme", "omarchy-system", "omarchy-restart", "omarchy-refresh",
                     "omarchy-plugin", "omarchy-bar", "omarchy-dock", "omarchy-remove", "omarchy-install", "omarchy-pkg",
                     "omarchy-update", "omarchy-hook", "omarchy-webapp", "omarchy-toggle", "omarchy-cmd-screen",
-                    "omarchy-capture", "omarchy-branding")
+                    "omarchy-capture", "omarchy-branding", "omarchy-lock", "omarchy-audio", "omarchy-brightness",
+                    "omarchy-powerprofiles", "omarchy-bluetooth", "omarchy-wifi", "omarchy-menu",
+                    "omarchy-default", "omarchy-font", "omarchy-icons", "omarchy-battery-limit",
+                    "omarchy-hyprland-monitor", "omarchy-hyprland-window", "omarchy-language", "omarchy-setup")
 KEEP_REAL = ("omarchy-shell",)
 
 
@@ -388,7 +393,22 @@ class NestedSession:
                 time.sleep(0.15)
         else:
             shutil.rmtree(self.root, ignore_errors=True)
-        self.runtime_temporary.cleanup()
+        doc_mount = self.runtime / "doc"
+        unmount = shutil.which("fusermount3") or shutil.which("fusermount")
+        if unmount and os.path.lexists(doc_mount):
+            subprocess.run([unmount, "-uz", str(doc_mount)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=5)
+        for _ in range(20):
+            try:
+                self.runtime_temporary.cleanup()
+                break
+            except OSError:
+                if unmount:
+                    subprocess.run([unmount, "-uz", str(doc_mount)], stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, timeout=5)
+                time.sleep(0.15)
+        else:
+            shutil.rmtree(self.runtime, ignore_errors=True)
         if check and self.before is not None:
             after = fingerprint()
             changed = [describe_change(rel, self.before.get(rel), after.get(rel))

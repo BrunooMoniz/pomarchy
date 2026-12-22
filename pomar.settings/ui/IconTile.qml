@@ -1,12 +1,13 @@
 import QtQuick
 import "../shared/Tokens.js" as Tokens
 
-// Quadradinho colorido com glifo branco, como os ícones dos Ajustes do Mac:
-// leve degradê de cima para baixo e um filete de luz na borda.
+// Squircle colorido com glifo branco, como os ícones dos Ajustes do Sistema do
+// macOS Sequoia/Sonoma: degradê suave de cima para baixo e filete interno sutil.
 Item {
   id: root
 
-  property color color: Theme.gray
+  property color color: Theme.macGraphite
+  property color glyphColor: Theme.white
   property string glyph: ""
   property real size: 22
   property real glyphScale: 0.66
@@ -19,8 +20,8 @@ Item {
     radius: Math.round(root.size * 0.24)
     antialiasing: true
     gradient: Gradient {
-      GradientStop { position: 0.0; color: Qt.lighter(root.color, 1.16) }
-      GradientStop { position: 1.0; color: Qt.darker(root.color, 1.06) }
+      GradientStop { position: 0.0; color: Qt.lighter(root.color, 1.18) }
+      GradientStop { position: 1.0; color: Qt.darker(root.color, 1.08) }
     }
 
     Rectangle {
@@ -29,7 +30,7 @@ Item {
       color: "transparent"
       antialiasing: true
       border.width: 1
-      border.color: Tokens.withAlpha(Theme.white, 0.16)
+      border.color: Tokens.withAlpha(Theme.white, 0.18)
     }
   }
 
@@ -37,7 +38,7 @@ Item {
     anchors.centerIn: parent
     size: Math.round(root.size * root.glyphScale)
     name: root.glyph
-    color: Theme.white
+    color: root.glyphColor
     weight: 2.1
   }
 }

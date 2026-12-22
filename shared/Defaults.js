@@ -15,9 +15,18 @@ var DEFAULTS = {
     magnification: true,
     magnifiedSize: 82,
     autohide: false,
+    // "genie" ou "scale" (efeito ao minimizar janelas para o Dock).
+    minimizeEffect: "genie",
+    // Quando ligado, minimiza janelas no próprio ícone do aplicativo em vez de criar miniatura separada.
+    minimizeToApp: false,
+    // Quicar o ícone enquanto o aplicativo abre.
+    animateOpening: true,
+    // Mostrar bolinha abaixo dos aplicativos abertos.
+    showIndicators: true,
     showRunning: true,
     showMinimized: true,
     showTrash: true,
+    trashSound: true,
     // Marca que a lista inicial de favoritos já foi montada uma vez: um Dock
     // esvaziado de propósito continua vazio.
     seeded: false,
@@ -38,9 +47,48 @@ var DEFAULTS = {
   menubar: {
     enabled: true
   },
-  // Botões de fechar, minimizar e zoom no alto de cada janela.
+  // Barra superior com botões de fechar, minimizar e zoom no alto de cada janela.
   windowControls: {
-    enabled: true
+    enabled: true,
+    showTitle: true,
+    // Ação do duplo clique na barra de título: "zoom", "minimize" ou "none".
+    doubleClick: "zoom"
+  },
+  // Efeitos sonoros de interface estilo macOS (lixeira e alertas).
+  sounds: {
+    enabled: true,
+    trash: true,
+    alert: "tink",
+    volume: 80
+  },
+  trackpad: {
+    customized: false,
+    naturalScroll: true,
+    tapToClick: true,
+    scrollFactor: 0.6,
+    sensitivity: 0.4,
+    clickfinger: true,
+    disableWhileTyping: true,
+    drag3fg: false,
+    accelProfile: "adaptive",
+    devices: []
+  },
+  mouse: {
+    customized: false,
+    sensitivity: 0.0,
+    accelProfile: "adaptive",
+    naturalScroll: false,
+    leftHanded: false,
+    scrollFactor: 1.0,
+    followMouse: true
+  },
+  keyboard: {
+    customized: false,
+    layout: "",
+    variant: "",
+    repeatRate: 40,
+    repeatDelay: 250,
+    numlock: false
   },
   gestures: {
     enabled: true,

@@ -19,7 +19,7 @@ Item {
   id: root
 
   property var shell: null
-  readonly property var appLibrary: shell ? shell.appLibrary : null
+  readonly property var appLibrary: iconLibrary
   property bool opened: false
   property bool shown: false
   property var apps: []
@@ -31,6 +31,20 @@ Item {
   readonly property var selectedApp: apps.length ? apps[Math.max(0, Math.min(index, apps.length - 1))] : null
 
   PomarSettings { id: settings }
+  IconIndex {
+    id: iconIndex
+    onRevisionChanged: if (root.opened || root.apps.length > 0) root.rebuild(false)
+  }
+  QtObject {
+    id: iconLibrary
+    function iconSource(candidates) {
+      if (root.shell && root.shell.appLibrary && typeof root.shell.appLibrary.iconSource === "function") {
+        let hit = root.shell.appLibrary.iconSource(candidates)
+        if (hit) return hit
+      }
+      return iconIndex.iconSource(candidates)
+    }
+  }
   HyprClients { id: hypr; onSerialChanged: if (root.opened) root.rebuild(false) }
   PomarEvents {
     id: events
@@ -56,8 +70,8 @@ Item {
       var key = Apps.appKey(DesktopEntries, cls, root.webIndex)
       if (!byKey[key]) {
         var entry = Apps.entryFor(DesktopEntries, cls, root.webIndex)
-        byKey[key] = { key: key, name: Apps.displayName(entry, cls),
-                       icon: Apps.iconSource(Quickshell, entry, cls, root.appLibrary), windows: [] }
+        byKey[key] = { key: key, appId: cls, name: Apps.displayName(entry, cls),
+                       icon: Apps.iconSource(Quickshell, entry, cls, iconLibrary), windows: [] }
         order.push(byKey[key])
       }
       byKey[key].windows.push(c)
@@ -245,6 +259,9 @@ Item {
                 height: panel.iconSize
                 textureSize: panel.iconSize * 2
                 source: cellItem.modelData.icon
+                appId: cellItem.modelData.key || cellItem.modelData.appId || ""
+                label: cellItem.modelData.name || ""
+                lang: root.lang
                 dark: root.dark
               }
 

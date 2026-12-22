@@ -1,242 +1,276 @@
 import QtQuick
-import QtQuick.Effects
 import "../shared/Tokens.js" as Tokens
 
-// Geral: aparência (claro ou escuro), manter o Pomarchy em qualquer tema,
-// idioma, papel de parede e a apresentação de novo.
+// Geral: resumo "Sobre Este Mac" no topo com hardware real, navegação rápida,
+// aplicativos padrão do Omarchy, idioma e região (Pomarchy, Omarchy e fuso
+// horário), atualizações do sistema e tour de boas-vindas.
 Page {
   id: page
 
   title: app.t("page.geral")
   intro: app.t("intro.geral")
   glyph: "gear"
-  tint: Theme.gray
+  tint: Theme.macGraphite
+  showHeader: false
 
-  // Miniatura de aparência: uma telinha no modo claro ou escuro, desenhada
-  // com as cores do Tokens para aquele modo (vale mesmo com o outro ativo).
-  component AppearanceChoice: Item {
-    id: choice
-
-    property bool darkMode: false
-    property string label: ""
-    property bool selected: false
-    property string wallpaper: ""
-
-    signal clicked()
-
-    width: 150
-    height: 128
-
-    Rectangle {
-      id: ring
-      x: -4
-      y: -4
-      width: shot.width + 8
-      height: shot.height + 8
-      radius: 13
-      color: "transparent"
-      border.width: 3
-      border.color: choice.selected ? Theme.accent : "transparent"
-      antialiasing: true
-    }
-
-    Item {
-      id: shot
-      width: 150
-      height: 94
-      layer.enabled: true
-      layer.effect: MultiEffect {
-        maskEnabled: true
-        maskSource: shotMask
-        maskThresholdMin: 0.5
-        maskSpreadAtMin: 1.0
-      }
-
-      Rectangle {
-        anchors.fill: parent
-        gradient: Gradient {
-          GradientStop { position: 0; color: Tokens.mix(Theme.blue, Theme.purple, 0.3) }
-          GradientStop { position: 1; color: Tokens.mix(Theme.purple, Theme.orange, 0.4) }
-        }
-      }
-
-      Image {
-        anchors.fill: parent
-        source: choice.wallpaper
-        fillMode: Image.PreserveAspectCrop
-        sourceSize.width: 320
-        asynchronous: true
-        smooth: true
-      }
-
-      // Barra de menus da miniatura.
-      Rectangle {
-        width: parent.width
-        height: 9
-        color: Tokens.glassStrong(choice.darkMode)
-      }
-
-      // Janela da miniatura.
-      Rectangle {
-        x: 22
-        y: 20
-        width: 92
-        height: 58
-        radius: 6
-        antialiasing: true
-        color: Tokens.glassStrong(choice.darkMode)
-        border.width: 1
-        border.color: Tokens.outline(choice.darkMode)
-
-        Row {
-          x: 6
-          y: 5
-          spacing: 3
-          Repeater {
-            model: [Theme.red, Theme.orange, Theme.green]
-            Rectangle {
-              required property color modelData
-              width: 5
-              height: 5
-              radius: 2.5
-              color: modelData
-            }
-          }
-        }
-
-        Column {
-          x: 8
-          y: 18
-          spacing: 5
-          Repeater {
-            model: [58, 44, 66, 36]
-            Rectangle {
-              required property real modelData
-              width: modelData
-              height: 4
-              radius: 2
-              color: Tokens.secondaryLabel(choice.darkMode)
-              opacity: 0.55
-            }
-          }
-        }
-
-        Rectangle {
-          anchors.right: parent.right
-          anchors.rightMargin: 8
-          anchors.bottom: parent.bottom
-          anchors.bottomMargin: 7
-          width: 22
-          height: 8
-          radius: 4
-          color: Theme.accent
-        }
-      }
-
-      // Dock da miniatura.
-      Rectangle {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 4
-        width: 64
-        height: 11
-        radius: 4
-        color: Tokens.glass(choice.darkMode)
+  function toSelectOptions(list) {
+    let src = Array.isArray(list) ? list : []
+    let out = []
+    for (let i = 0; i < src.length; i++) {
+      let item = src[i]
+      if (item !== null && typeof item === "object") {
+        let val = item.value !== undefined ? item.value : (item.name !== undefined ? item.name : "")
+        let lbl = item.label !== undefined ? item.label : (item.displayName !== undefined ? item.displayName : val)
+        if (val !== "") out.push({ value: String(val), label: String(lbl) })
+      } else if (item !== undefined && item !== null && String(item) !== "") {
+        out.push({ value: String(item), label: String(item) })
       }
     }
-
-    Item {
-      id: shotMask
-      width: shot.width
-      height: shot.height
-      layer.enabled: true
-      visible: false
-      Rectangle {
-        anchors.fill: parent
-        radius: 9
-        color: "black"
-      }
-    }
-
-    Rectangle {
-      width: shot.width
-      height: shot.height
-      radius: 9
-      color: "transparent"
-      border.width: 1
-      border.color: Theme.outline
-      antialiasing: true
-    }
-
-    Label {
-      anchors.horizontalCenter: shot.horizontalCenter
-      anchors.top: shot.bottom
-      anchors.topMargin: 11
-      text: choice.label
-      font.weight: choice.selected ? Font.DemiBold : Font.Normal
-      color: choice.selected ? Theme.label : Theme.secondary
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      anchors.margins: -4
-      cursorShape: Qt.PointingHandCursor
-      onClicked: choice.clicked()
-    }
+    return out
   }
 
-  Group {
-    title: app.t("geral.appearance")
-    footer: app.t("geral.appearanceHint")
+  readonly property var browserOptions: page.toSelectOptions(app.system.availableBrowsers)
+  readonly property var terminalOptions: page.toSelectOptions(app.system.availableTerminals)
+  readonly property var editorOptions: page.toSelectOptions(app.system.availableEditors)
 
-    Item {
-      width: parent.width
-      height: 168
+  readonly property string normalizedOmarchyLang: {
+    let raw = String(app.system.omarchyLanguage || "").trim().toLowerCase()
+    if (raw.indexOf("pt") === 0) return "pt"
+    if (raw.indexOf("en") === 0) return "en"
+    return raw
+  }
 
-      Row {
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: 4
-        spacing: 36
+  readonly property string appearanceSummary: {
+    if (app.appearance === "light") return app.t("geral.light")
+    if (app.appearance === "dark") return app.t("geral.dark")
+    return app.system.currentTheme || app.t("geral.otherTheme")
+  }
 
-        AppearanceChoice {
-          label: app.t("geral.light")
-          darkMode: false
-          selected: app.appearance === "light"
-          wallpaper: app.themeWallpaper("pomarchy")
-          onClicked: app.chooseAppearance(false)
+  readonly property string dockSummary: {
+    let pos = String(app.get("dock.position", "bottom") || "bottom")
+    return app.t("dock.pos." + pos)
+  }
+
+  readonly property string displaySummary: {
+    let mons = app.system.monitors || []
+    if (mons.length === 0) return ""
+    let m = mons[0]
+    for (let i = 0; i < mons.length; i++) {
+      if (mons[i].focused) { m = mons[i]; break }
+    }
+    return m.width + "×" + m.height
+  }
+
+  readonly property string soundSummary: {
+    if (!app.system.audioAvailable) return ""
+    return app.system.outputMuted ? "0%" : (app.system.outputVolume + "%")
+  }
+
+  readonly property string wallpaperSummary: {
+    let p = String(app.currentWallpaperPath || Theme.wallpaperPath || "")
+    if (!p) return ""
+    let base = p.split("/").pop().replace(/\.[^.]+$/, "").replace(/^\d+-/, "")
+    if (!base) return ""
+    return base.replace(/[-_]+/g, " ").replace(/\b\w/g, function(ch) { return ch.toUpperCase() })
+  }
+
+  readonly property string hardwareLine: {
+    let parts = []
+    if (app.system.cpuModel) parts.push(app.system.cpuModel)
+    if (app.system.ramTotal) parts.push(app.system.ramTotal)
+    return parts.join(" · ")
+  }
+
+  readonly property string osLine: {
+    let parts = ["Pomarchy OS" + (app.version ? (" " + app.version) : "")]
+    if (app.system.omarchyVersion) parts.push("Omarchy " + app.system.omarchyVersion)
+    return parts.join(" · ")
+  }
+
+  // Cartão "Sobre Este Mac"
+  Rectangle {
+    width: parent.width
+    height: aboutRow.implicitHeight + 36
+    radius: Theme.groupRadius
+    color: Theme.card
+    border.width: 1
+    border.color: Theme.cardStroke
+    antialiasing: true
+
+    Row {
+      id: aboutRow
+      x: 18
+      width: parent.width - 36
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: 16
+
+      IconTile {
+        id: macTile
+        anchors.verticalCenter: parent.verticalCenter
+        size: 56
+        color: Theme.macBlue
+        glyph: "laptop"
+      }
+
+      Column {
+        width: parent.width - macTile.width - aboutBtn.width - parent.spacing * 2
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 3
+
+        Label {
+          width: parent.width
+          text: app.system.machineModel || "Pomarchy OS"
+          font.pixelSize: Theme.heading
+          font.weight: Font.Bold
+          elide: Text.ElideRight
         }
 
-        AppearanceChoice {
-          label: app.t("geral.dark")
-          darkMode: true
-          selected: app.appearance === "dark"
-          wallpaper: app.themeWallpaper("pomarchy-escuro")
-          onClicked: app.chooseAppearance(true)
+        Label {
+          visible: page.hardwareLine !== ""
+          width: parent.width
+          text: page.hardwareLine
+          color: Theme.secondary
+          font.pixelSize: Theme.small
+          elide: Text.ElideRight
         }
+
+        Label {
+          width: parent.width
+          text: page.osLine
+          color: Theme.secondary
+          font.pixelSize: Theme.caption
+          elide: Text.ElideRight
+        }
+      }
+
+      PushButton {
+        id: aboutBtn
+        anchors.verticalCenter: parent.verticalCenter
+        text: app.t("geral.viewAbout")
+        onClicked: app.goTo("sobre")
       }
     }
   }
 
+  // Acesso rápido via DisclosureRow
   Group {
-    SwitchRow {
-      label: app.t("geral.alwaysOn")
-      description: app.t("geral.alwaysOnHint")
-      checked: app.get("alwaysOn", false) === true
-      onToggled: app.set("alwaysOn", !checked)
+    title: app.t("geral.quickAccess")
+
+    DisclosureRow {
+      glyph: "appearance"
+      glyphColor: Theme.macIndigo
+      label: app.t("page.aparencia")
+      value: page.appearanceSummary
+      onClicked: app.goTo("aparencia")
     }
-    SwitchRow {
-      label: app.t("geral.windowControls")
-      description: app.t("geral.windowControlsHint")
-      checked: app.get("windowControls.enabled", true) === true
-      onToggled: app.set("windowControls.enabled", !checked)
+
+    DisclosureRow {
+      glyph: "dock"
+      glyphColor: Theme.macDarkBlue
+      label: app.t("page.dock")
+      value: page.dockSummary
+      onClicked: app.goTo("dock")
+    }
+
+    DisclosureRow {
+      glyph: "display"
+      glyphColor: Theme.macBlue
+      label: app.t("page.telas")
+      value: page.displaySummary
+      onClicked: app.goTo("telas")
+    }
+
+    DisclosureRow {
+      glyph: "sound"
+      glyphColor: Theme.macPink
+      label: app.t("page.som")
+      value: page.soundSummary
+      onClicked: app.goTo("som")
+    }
+
+    DisclosureRow {
+      glyph: "wallpaper"
+      glyphColor: Theme.macCyan
+      label: app.t("page.wallpaper")
+      value: page.wallpaperSummary
+      onClicked: app.goTo("wallpaper")
+    }
+
+    DisclosureRow {
+      glyph: "leaf"
+      glyphColor: Theme.macGreen
+      label: app.t("page.sobre")
+      value: app.version
+      onClicked: app.goTo("sobre")
     }
   }
 
+  // Aplicativos Padrão (Omarchy)
   Group {
+    visible: page.browserOptions.length > 0 || page.terminalOptions.length > 0 || page.editorOptions.length > 0
+    title: app.t("geral.defaultApps")
+
+    FormRow {
+      visible: page.browserOptions.length > 0
+      glyph: "globe"
+      glyphColor: Theme.macBlue
+      label: app.t("geral.defaultBrowser")
+
+      MacSelect {
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        minWidth: 180
+        maxWidth: 280
+        value: app.system.defaultBrowser
+        placeholder: app.system.defaultBrowser || app.t("window.unavailable")
+        options: page.browserOptions
+        onChosen: function(val) { app.system.setDefaultBrowser(val) }
+      }
+    }
+
+    FormRow {
+      visible: page.terminalOptions.length > 0
+      glyph: "keyboard"
+      glyphColor: Theme.macSlate
+      label: app.t("geral.defaultTerminal")
+
+      MacSelect {
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        minWidth: 180
+        maxWidth: 280
+        value: app.system.defaultTerminal
+        placeholder: app.system.defaultTerminal || app.t("window.unavailable")
+        options: page.terminalOptions
+        onChosen: function(val) { app.system.setDefaultTerminal(val) }
+      }
+    }
+
+    FormRow {
+      visible: page.editorOptions.length > 0
+      glyph: "gear"
+      glyphColor: Theme.macIndigo
+      label: app.t("geral.defaultEditor")
+
+      MacSelect {
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        minWidth: 180
+        maxWidth: 280
+        value: app.system.defaultEditor
+        placeholder: app.system.defaultEditor || app.t("window.unavailable")
+        options: page.editorOptions
+        onChosen: function(val) { app.system.setDefaultEditor(val) }
+      }
+    }
+  }
+
+  // Idioma e Região
+  Group {
+    title: app.t("geral.languageAndRegion")
     footer: app.t("geral.languageHint")
 
     FormRow {
-      label: app.t("geral.language")
+      label: app.t("geral.pomarchyLanguage")
+      glyph: "globe"
+      glyphColor: Theme.macBlue
 
       Segmented {
         value: app.get("language", "auto")
@@ -245,113 +279,77 @@ Page {
           { value: "pt", label: app.t("geral.langPt") },
           { value: "en", label: app.t("geral.langEn") }
         ]
-        onChosen: function(value) { app.set("language", value) }
+        onChosen: function(val) { app.set("language", val) }
+      }
+    }
+
+    FormRow {
+      label: app.t("geral.omarchyLanguage")
+      description: app.t("geral.omarchyLanguageHint")
+
+      Segmented {
+        value: page.normalizedOmarchyLang
+        options: [
+          { value: "pt", label: app.t("geral.langPt") },
+          { value: "en", label: app.t("geral.langEn") }
+        ]
+        onChosen: function(val) { app.system.setOmarchyLanguage(val) }
+      }
+    }
+
+    FormRow {
+      glyph: "clock"
+      glyphColor: Theme.macOrange
+      label: app.t("geral.timezone")
+      description: String(app.system.timezone || "") !== "" ? app.system.timezone : app.t("window.unavailable")
+
+      PushButton {
+        text: app.t("geral.change")
+        onClicked: app.system.openTimezoneMenu()
       }
     }
   }
 
+  // Sistema
   Group {
-    title: app.t("geral.wallpaper")
-    footer: app.wallpaperCount > 0 ? app.t("geral.wallpaperHint") : app.t("geral.wallpaperEmpty")
+    title: app.t("geral.system")
 
-    Item {
-      width: parent.width
-      height: app.wallpaperCount > 0 ? grid.implicitHeight + 32 : 0
-      visible: app.wallpaperCount > 0
+    FormRow {
+      glyph: "refresh"
+      glyphColor: app.system.updateAvailable ? Theme.macBlue : Theme.macGraphite
+      label: app.t("geral.updates")
+      description: app.system.updateAvailable ? app.t("geral.updateAvailableHint") : app.t("geral.upToDateHint")
 
-      Flow {
-        id: grid
-        x: 16
-        y: 16
-        width: parent.width - 32
-        spacing: 14
+      Rectangle {
+        visible: app.system.updateAvailable === true
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: updBadgeLabel.implicitWidth + 16
+        height: 22
+        radius: 11
+        color: Tokens.withAlpha(Theme.macBlue, Theme.dark ? 0.24 : 0.14)
 
-        Repeater {
-          model: app.wallpapers
-
-          Item {
-            id: thumb
-            required property string filePath
-            required property string fileName
-            readonly property bool selected: app.isCurrentWallpaper(fileName)
-            width: 128
-            height: 80
-
-            Rectangle {
-              x: -4
-              y: -4
-              width: parent.width + 8
-              height: parent.height + 8
-              radius: 12
-              color: "transparent"
-              border.width: 3
-              border.color: thumb.selected ? Theme.accent : "transparent"
-              antialiasing: true
-            }
-
-            Item {
-              id: picture
-              anchors.fill: parent
-              layer.enabled: true
-              layer.effect: MultiEffect {
-                maskEnabled: true
-                maskSource: thumbMask
-                maskThresholdMin: 0.5
-                maskSpreadAtMin: 1.0
-              }
-
-              Rectangle {
-                anchors.fill: parent
-                color: Theme.track
-              }
-
-              Image {
-                anchors.fill: parent
-                source: app.fileUrl(thumb.filePath)
-                fillMode: Image.PreserveAspectCrop
-                sourceSize.width: 256
-                asynchronous: true
-                smooth: true
-              }
-            }
-
-            Item {
-              id: thumbMask
-              anchors.fill: parent
-              layer.enabled: true
-              visible: false
-              Rectangle {
-                anchors.fill: parent
-                radius: 8
-                color: "black"
-              }
-            }
-
-            Rectangle {
-              anchors.fill: parent
-              radius: 8
-              color: "transparent"
-              border.width: 1
-              border.color: Theme.outline
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: app.chooseWallpaper(thumb.filePath)
-            }
-          }
+        Label {
+          id: updBadgeLabel
+          anchors.centerIn: parent
+          text: app.t("geral.updateAvailable")
+          color: Theme.macBlue
+          font.pixelSize: Theme.caption
+          font.weight: Font.DemiBold
         }
       }
-    }
-  }
 
-  Group {
+      PushButton {
+        kind: app.system.updateAvailable ? "primary" : "normal"
+        text: app.t("geral.updateButton")
+        onClicked: app.system.openSystemUpdate()
+      }
+    }
+
     FormRow {
       label: app.t("geral.welcome")
       description: app.t("geral.welcomeHint")
       glyph: "sparkle"
-      glyphColor: Theme.purple
+      glyphColor: Theme.macPurple
 
       PushButton {
         text: app.t("geral.welcomeButton")
